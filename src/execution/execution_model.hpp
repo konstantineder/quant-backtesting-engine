@@ -3,6 +3,7 @@
 #include "execution/commission/commission_policy.hpp"
 #include "execution/commission/no_commission.hpp"
 #include "execution/fill.hpp"
+#include "execution/liquidity_policy.hpp"
 #include "execution/slippage/no_slippage.hpp"
 #include "execution/slippage/slippage_policy.hpp"
 #include "instrument/instrument_trading_spec.hpp"
@@ -44,11 +45,11 @@
 // innermost loop of the simulation. Choosing a model at run time is still
 // possible; it just happens once per backtest, outside this loop.
 //
-// Still deliberately NOT modelled: volume caps, liquidity and partial
-// fills. The whole remaining quantity executes at one price.
+// Liquidity is a third compile-time policy. Its per-instrument budget is
+// shared in submission order; residual quantities stay pending across bars.
 //
 // Pure: it reads the book and the market data and returns the fills it
-// would produce, touching neither the book nor the Account. Applying them
+// would produce, touching neither the book nor the Account. Admitting and applying them
 // is the engine's job, which leaves a bar's fills inspectable, loggable or
 // discardable before anything has moved.
 //
@@ -57,7 +58,8 @@
 // because an InstrumentIndex is used directly as a column index.
 template<
     SlippagePolicy S = NoSlippage,
-    CommissionPolicy C = NoCommission
+    CommissionPolicy C = NoCommission,
+    LiquidityPolicy L = UnlimitedLiquidity
 >
 class ExecutionModel {
 public:
@@ -66,7 +68,7 @@ public:
     // A rate is therefore a run-time value, so a sweep over rates
     // instantiates this template exactly once.
     //
-    // Three constructors rather than one with `= S{}` default arguments,
+    // Constrained constructors rather than `= S{}` default arguments,
     // which look equivalent and are not: a default argument is
     // instantiated where it is used, and the failure to default-construct
     // a stateful policy there is a hard error rather than a substitution
@@ -77,16 +79,27 @@ public:
     // lets a caller (or a static_assert) ask it.
     ExecutionModel()
         requires std::default_initializable<S> &&
-                 std::default_initializable<C>
+                 std::default_initializable<C> && std::default_initializable<L>
     = default;
 
     explicit ExecutionModel(S slippage)
-        requires std::default_initializable<C>
+        requires std::default_initializable<C> && std::default_initializable<L>
         : slippage_(std::move(slippage)) {}
 
     ExecutionModel(S slippage, C commission)
+        requires std::default_initializable<L>
         : slippage_(std::move(slippage)),
           commission_(std::move(commission)) {}
+
+    ExecutionModel(S slippage, C commission, L liquidity)
+        : slippage_(std::move(slippage)), commission_(std::move(commission)),
+          liquidity_(std::move(liquidity)) {}
+
+    // Hypothetical pricing only; never consumes liquidity or mutates an order.
+    [[nodiscard]]
+    Fill quote(const OrderState& state, double signed_quantity,
+               const HistoricalMarketData& market_data,
+               const InstrumentUniverse& universe, std::size_t bar_index) const;
 
     [[nodiscard]]
     std::vector<Fill> execute(
@@ -109,6 +122,7 @@ private:
     // a frictionless model should be free, not merely cheap.
     [[no_unique_address]] S slippage_;
     [[no_unique_address]] C commission_;
+    [[no_unique_address]] L liquidity_;
 };
 
 // The definition has to stay visible to every translation unit that

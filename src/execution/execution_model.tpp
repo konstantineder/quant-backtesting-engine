@@ -1,109 +1,66 @@
 #pragma once
 
-// Definition of ExecutionModel<S, C>::execute. Included at the end of
-// execution_model.hpp -- never compiled on its own and never included
-// directly.
-
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <variant>
 
-template<SlippagePolicy S, CommissionPolicy C>
-std::vector<Fill> ExecutionModel<S, C>::execute(
-    const PendingOrderBook& pending_orders,
-    const HistoricalMarketData& market_data,
-    const InstrumentUniverse& universe,
-    std::size_t bar_index
+template<SlippagePolicy S, CommissionPolicy C, LiquidityPolicy L>
+Fill ExecutionModel<S, C, L>::quote(
+    const OrderState& state, double quantity, const HistoricalMarketData& data,
+    const InstrumentUniverse& universe, std::size_t bar
 ) const {
-    // Validated up front, before anything is iterated, so an invalid bar
-    // is rejected even when there is nothing to execute. Deferring it
-    // until some order needed a price would make the same call throw or
-    // not depending on the contents of the book, hiding a caller's
-    // off-by-one on exactly the bars where no order happens to rest.
-    const Date execution_date = market_data.date(bar_index);
-
-    std::vector<Fill> fills;
-
-    fills.reserve(pending_orders.size());
-
-    for (const OrderState& state : pending_orders.orders()) {
-
-        if (state.isTerminal()) {
-            continue;
-        }
-
-        // Workable from the bar after submission onwards. The equality in
-        // the comparison is what rules out same-bar execution, and it
-        // also makes bar 0 fill nothing at all: no order can have been
-        // submitted before the first bar.
-        if (state.submittedBarIndex() >= bar_index) {
-            continue;
-        }
-
-        // Unreachable while Order holds MarketOrder alone, and kept for
-        // the alternative that comes next: a resting limit order this
-        // model silently passed over would never fill, while the
-        // OrderGenerator would go on seeing its quantity as pending.
-        // Failing loudly beats deadlocking a slot.
-        if (!std::holds_alternative<MarketOrder>(state.order())) {
-            throw std::invalid_argument(
-                "ExecutionModel supports market orders only"
-            );
-        }
-
-        const double reference_price =
-            market_data.bar(bar_index, state.instrument().value()).open;
-
-        // HistoricalMarketData already rejects non-finite and non-positive
-        // prices when it is built, so this is redundant today. It stays
-        // because a price is what turns an order into cash leaving the
-        // account: should that guarantee ever move, this must fail rather
-        // than hand a NaN to the policies.
-        if (!std::isfinite(reference_price) || reference_price <= 0.0) {
-            throw std::invalid_argument(
-                "Execution requires a finite, positive open price"
-            );
-        }
-
-        // The remaining quantity, not the ordered one: a partially filled
-        // order executes only what is still outstanding. It is also what
-        // both policies see, and neither may change it.
-        const double signed_quantity = state.remainingQuantity();
-
-        const double execution_price =
-            slippage_.executionPrice(reference_price, signed_quantity);
-
-        // The multiplier is a property of the instrument, not of the order
-        // or the market data. Taken through InstrumentTradingSpec, which
-        // is the same single definition the Account's cash settlement
-        // uses -- so a fee and the cash it is charged against cannot
-        // disagree about what one contract trades.
-        const double contract_multiplier =
-            InstrumentTradingSpec::forInstrument(
-                universe.instrument(state.instrument())
-            ).contractMultiplier();
-
-        // Charged on the executed price, so slippage is inside the
-        // notional the fee is computed from. Only this becomes the Fill's
-        // fee; the slippage is already in execution_price.
-        const double fee = commission_.calculate(
-            execution_price,
-            signed_quantity,
-            contract_multiplier
-        );
-
-        // fromOrder re-derives the id and the slot from the order itself
-        // and checks the quantity against it, so a fill and the order it
-        // belongs to cannot drift apart here.
-        fills.push_back(Fill::fromOrder(
-            state.order(),
-            signed_quantity,
-            execution_price,
-            fee,
-            execution_date,
-            bar_index
-        ));
+    const Date date = data.date(bar);
+    if (state.isTerminal() || state.submittedBarIndex() >= bar) {
+        throw std::invalid_argument("Cannot quote a terminal or ineligible order");
     }
+    if (!std::holds_alternative<MarketOrder>(state.order())) {
+        throw std::invalid_argument("ExecutionModel supports market orders only");
+    }
+    if (!std::isfinite(quantity) || quantity == 0 ||
+        std::signbit(quantity) != std::signbit(state.remainingQuantity()) ||
+        std::abs(quantity) > std::abs(state.remainingQuantity())) {
+        throw std::invalid_argument("Quote quantity must fit the remaining order");
+    }
+    const double reference = data.bar(bar, state.instrument().value()).open;
+    if (!std::isfinite(reference) || reference <= 0) {
+        throw std::invalid_argument("Execution requires a finite positive open price");
+    }
+    const double price = slippage_.executionPrice(reference, quantity);
+    const double multiplier = InstrumentTradingSpec::forInstrument(
+        universe.instrument(state.instrument())).contractMultiplier();
+    const double fee = commission_.calculate(price, quantity, multiplier);
+    return Fill::fromOrder(state.order(), quantity, price, fee, date, bar);
+}
 
+template<SlippagePolicy S, CommissionPolicy C, LiquidityPolicy L>
+std::vector<Fill> ExecutionModel<S, C, L>::execute(
+    const PendingOrderBook& book, const HistoricalMarketData& data,
+    const InstrumentUniverse& universe, std::size_t bar
+) const {
+    (void)data.date(bar); // Reject invalid bars even when the book is empty.
+    std::vector<Fill> fills;
+    fills.reserve(book.size());
+    std::vector<double> budgets(universe.size(), 0.0);
+    std::vector<bool> initialized(universe.size(), false);
+    for (const OrderState& state : book.orders()) {
+        if (state.isTerminal() || state.submittedBarIndex() >= bar) continue;
+        const auto slot = state.instrument().value();
+        if (slot >= universe.size()) throw std::out_of_range("Order outside universe");
+        if (!initialized[slot]) {
+            budgets[slot] = liquidity_.availableQuantity(data, state.instrument(), bar);
+            if (std::isnan(budgets[slot]) || budgets[slot] < 0) {
+                throw std::invalid_argument("Liquidity budget must be nonnegative");
+            }
+            initialized[slot] = true;
+        }
+        const double amount = std::min(std::abs(state.remainingQuantity()), budgets[slot]);
+        if (amount == 0) continue; // No zero fills and no fees on unexecuted orders.
+        fills.push_back(quote(state, std::copysign(amount, state.remainingQuantity()),
+                              data, universe, bar));
+        budgets[slot] -= amount;
+    }
+    // Budgets are conservatively allocated to candidates. If admission rejects
+    // one, its allocation is not reassigned within this bar.
     return fills;
 }

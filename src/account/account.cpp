@@ -100,3 +100,14 @@ void Account::applyFill(const Fill& fill) {
     total_fees_ = new_total_fees;
     realized_pnl_ = new_realized_pnl;
 }
+
+void Account::applyEvent(const AccountEvent& event) {
+    if (event.instrument()) (void)checkedOffset(*event.instrument());
+    const double cash = cash_ + event.amount();
+    const double pnl = account_event_pnl_ + event.amount();
+    if (!std::isfinite(cash) || !std::isfinite(pnl)) {
+        throw std::overflow_error("Account event cannot be represented");
+    }
+    cash_ = cash;
+    account_event_pnl_ = pnl;
+}

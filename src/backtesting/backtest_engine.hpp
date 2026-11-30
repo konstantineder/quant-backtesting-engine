@@ -13,10 +13,12 @@
 //
 // WHAT ONE BAR LOOKS LIKE, and why in this order:
 //
-//   at the open    1. execute the orders that are already working
-//                  2. settle the fills into the Account and the book, and
+//   before open    0. settle financing/dividend events on carried balances
+//   at the open    1. produce execution candidates for working orders
+//                  2. admit candidates sequentially, record rejections, then
+//                     settle accepted fills into the Account and the book, and
 //                     record them in the ExecutionLog
-//                  3. drop the orders that are now terminal
+//                  3. drop filled, cancelled and rejected orders
 //   at the close   4. price the universe
 //                  5. mark the Account to market
 //                  6. ask the strategy for a target

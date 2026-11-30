@@ -25,6 +25,7 @@ add_library(trader STATIC
     src/analytics/account_valuator.cpp
     src/analytics/performance_metrics.cpp
     src/backtesting/backtest_engine.cpp
+    src/analytics/performance_risk.cpp
 )
 
 target_include_directories(trader PUBLIC
@@ -90,6 +91,10 @@ if(BUILD_TESTING)
         test/backtesting/engine/test_performance_metrics.cpp
         test/backtesting/engine/test_backtest_integration.cpp
         test/backtesting/engine/test_backtest_engine.cpp
+        test/backtesting/test_trading_cost_integration.cpp
+        test/execution/test_trading_constraints.cpp
+        test/backtesting/test_trading_constraint_integration.cpp
+        test/backtesting/test_liquidity_and_financing.cpp
     )
     target_link_libraries(portfolio_tests PRIVATE trader GTest::gtest_main)
 

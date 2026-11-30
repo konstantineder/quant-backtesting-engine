@@ -36,10 +36,20 @@ void accumulatePosition(
     valuation.position_market_value += market_value;
     valuation.unrealized_pnl += unrealized_pnl;
 
+    if (market_value > 0.0) {
+        valuation.long_market_value += market_value;
+    } else {
+        valuation.short_market_value += -market_value;
+    }
+
     if (!std::isfinite(valuation.position_market_value) ||
-        !std::isfinite(valuation.unrealized_pnl)) {
+        !std::isfinite(valuation.unrealized_pnl) ||
+        !std::isfinite(valuation.long_market_value) ||
+        !std::isfinite(valuation.short_market_value)
+    ) {
         throw std::overflow_error("Non-finite valuation aggregate");
     }
+
 }
 
 void finalize(AccountValuation& valuation) {
@@ -49,7 +59,7 @@ void finalize(AccountValuation& valuation) {
     valuation.net_pnl =
         valuation.realized_pnl +
         valuation.unrealized_pnl -
-        valuation.total_fees;
+        valuation.total_fees + valuation.account_event_pnl;
 
     if (!std::isfinite(valuation.equity) ||
         !std::isfinite(valuation.net_pnl)) {
@@ -62,6 +72,7 @@ AccountValuation startValuation(const Account& account) {
     valuation.cash = account.cash();
     valuation.realized_pnl = account.realizedPnL();
     valuation.total_fees = account.totalFees();
+    valuation.account_event_pnl = account.accountEventPnL();
     return valuation;
 }
 

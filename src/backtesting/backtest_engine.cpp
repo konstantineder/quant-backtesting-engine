@@ -1,4 +1,6 @@
 #include "backtesting/backtest_engine.hpp"
+#include "execution/trading_constraint_model.hpp"
+#include "financing/financing_model.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -12,6 +14,9 @@
 namespace {
 
 void validateConfig(const BacktestConfig& config) {
+    // Validate before a run, including enum values supplied through casts/config parsers.
+    const TradingConstraintModel constraints{config.trading_constraint_mode};
+    const FinancingModel financing{config.financing};
     if (!std::isfinite(config.initial_cash) || config.initial_cash <= 0.0) {
         throw std::invalid_argument(
             "Initial cash must be finite and strictly positive"
@@ -32,6 +37,6 @@ void validateConfig(const BacktestConfig& config) {
 } // namespace
 
 BacktestEngine::BacktestEngine(BacktestConfig config)
-    : config_(config) {
+    : config_(std::move(config)) {
     validateConfig(config_);
 }

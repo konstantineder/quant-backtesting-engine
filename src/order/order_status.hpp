@@ -78,8 +78,17 @@ public:
         order_status_ = OrderStatus::CANCELLED; 
     }
 
+    void reject() {
+        if (isTerminal()) {
+            throw std::runtime_error("Order's state is already terminal.");
+        }
+        order_status_ = OrderStatus::REJECTED;
+    }
+
     bool isTerminal() const noexcept {
-        return order_status_ == OrderStatus::CANCELLED || order_status_ == OrderStatus::FILLED;
+        return order_status_ == OrderStatus::CANCELLED ||
+               order_status_ == OrderStatus::FILLED ||
+               order_status_ == OrderStatus::REJECTED;
     }
 
     std::size_t submittedBarIndex() const noexcept {

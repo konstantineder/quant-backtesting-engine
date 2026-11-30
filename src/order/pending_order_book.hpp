@@ -88,6 +88,14 @@ public:
         remaining_quantities_[instrument_idx] -= remaining;
     }
 
+    void reject(OrderId id) {
+        auto& state = getOrderState(id);
+        const auto slot = state.instrument().value();
+        const double remaining = state.remainingQuantity();
+        state.reject();
+        remaining_quantities_[slot] -= remaining;
+    }
+
     const OrderState& get(OrderId id) const {
         const auto order_idx = order_indices_.at(id);
         return pending_orders_[order_idx];

@@ -5,6 +5,8 @@
 #include "execution/execution_model.hpp"
 #include "execution/execution_log.hpp"
 #include "execution/fill.hpp"
+#include "execution/trading_constraint_model.hpp"
+#include "financing/financing_model.hpp"
 #include "order/order_generator.hpp"
 #include "order/order_instruction.hpp"
 #include "order/pending_order_book.hpp"
@@ -67,6 +69,11 @@ BacktestResult BacktestEngine::run(
     PendingOrderBook pending_orders{universe};
     OrderGenerator order_generator;
     const AccountValuator valuator;
+    const TradingConstraintModel constraints{config_.trading_constraint_mode};
+    std::vector<OrderRejection> rejections;
+    const FinancingModel financing{config_.financing};
+    financing.validateSchedule(universe, market_data);
+    AccountEventLog account_event_log;
 
     ExecutionLog execution_log;
     execution_log.reserve(num_bars);
@@ -87,11 +94,17 @@ BacktestResult BacktestEngine::run(
 
     for (std::size_t bar = 0; bar < num_bars; ++bar) {
 
+        // Carried positions/cash accrue before execution. No event is charged
+        // before bar 0 or beyond the last bar. Dividends use carried holdings.
+        for (const AccountEvent& event : financing.events(account, market_data, universe, bar)) {
+            account.applyEvent(event);
+            account_event_log.record(event);
+        }
+
         // ------------------------------------------------- at the open --
 
-        // Phase 1 (FR-04). Orders submitted on an earlier bar execute at
-        // this bar's open. The model decides what fills; it changes
-        // nothing, so the fills can be inspected before they are applied.
+        // Phase 1: produce candidates at the open. Admission below decides
+        // which actually execute; rejected candidates never reach the fill log.
         const std::vector<Fill> fills = execution_model.execute(
             pending_orders, market_data, universe, bar
         );
@@ -100,15 +113,28 @@ BacktestResult BacktestEngine::run(
         // against the order it belongs to -- direction, size, no overfill
         // -- so a fill the book rejects never reaches the Account's cash.
         // The log last, because it is meant to record what actually
-        // happened; replaying it into a fresh Account must reproduce this
-        // one exactly, and an entry for a rejected fill would break that.
+        // happened; replaying fills AND account events in bar order reproduces
+        // the Account, and an entry for a rejected fill would break that.
         for (const Fill& fill : fills) {
+            // Validate the candidate before admission, so a malformed custom
+            // policy cannot hide a wrong instrument, overfill or terminal order
+            // behind an economic rejection. Only a small OrderState is copied.
+            OrderState validated = pending_orders.get(fill.orderId());
+            validated.applyFill(fill);
+            if (const auto reason = constraints.check(account, fill)) {
+                pending_orders.reject(fill.orderId());
+                rejections.push_back(OrderRejection{
+                    fill.orderId(), fill.instrument(), market_data.date(bar), bar, *reason
+                });
+                continue;
+            }
+            // Admission observes every preceding accepted fill's settlement.
             pending_orders.applyFill(fill);
             account.applyFill(fill);
             execution_log.record(fill);
         }
 
-        // Phase 3 (FR-07). Filled and cancelled orders are done with; the
+        // Phase 3 (FR-07). Filled, cancelled and rejected orders are done with; the
         // book keeps only what is still working, so the generator in phase
         // 7 reconciles against live exposure alone. This invalidates every
         // reference into the book, which is why it happens between the
@@ -170,6 +196,8 @@ BacktestResult BacktestEngine::run(
         std::move(equity_curve),
         std::move(execution_log),
         valuation,
-        config_.bars_per_year
+        config_.bars_per_year,
+        std::move(rejections),
+        std::move(account_event_log)
     };
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "execution/fill.hpp"
+#include "account/account_event.hpp"
 #include "instrument/instrument_id.hpp"
 #include "instrument/instrument_trading_spec.hpp"
 #include "position/position_state.hpp"
@@ -51,6 +52,10 @@ public:
     // as it was.
     void applyFill(const Fill& fill);
 
+    // Cash-only income/cost; strong exception guarantee, no cost-basis change.
+    void applyEvent(const AccountEvent& event);
+    double accountEventPnL() const noexcept { return account_event_pnl_; }
+
     double cash() const noexcept { return cash_; }
     double initialCash() const noexcept { return initial_cash_; }
     double totalFees() const noexcept { return total_fees_; }
@@ -75,6 +80,7 @@ private:
     double cash_;
     double total_fees_ = 0.0;
     double realized_pnl_ = 0.0;
+    double account_event_pnl_ = 0.0;
 
     std::vector<PositionState> positions_;
     std::vector<InstrumentTradingSpec> specs_;

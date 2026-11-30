@@ -1,6 +1,8 @@
 #pragma once
 
 #include "common/constants.hpp"
+#include "common/enums.hpp"
+#include "financing/financing_config.hpp"
 
 // What a run needs beyond the strategy, the universe and the market data.
 //
@@ -12,4 +14,7 @@
 struct BacktestConfig {
     double initial_cash = 100'000.0;
     double bars_per_year = TRADING_DAYS_PER_YEAR;
+    // CASH_ONLY assumes immediate settlement and does not reserve open orders.
+    TradingConstraintMode trading_constraint_mode = TradingConstraintMode::UNRESTRICTED;
+    FinancingConfig financing;
 };

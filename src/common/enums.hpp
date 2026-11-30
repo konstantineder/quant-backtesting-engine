@@ -14,5 +14,11 @@ enum class OrderStatus {
     PENDING, 
     PARTIALLY_FILLED, 
     FILLED, 
-    CANCELLED
+    CANCELLED,
+    REJECTED
+};
+
+enum class TradingConstraintMode {
+    UNRESTRICTED,
+    CASH_ONLY
 };
