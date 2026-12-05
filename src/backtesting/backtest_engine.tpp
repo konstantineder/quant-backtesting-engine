@@ -12,6 +12,8 @@
 #include "order/pending_order_book.hpp"
 #include "analytics/account_valuation.hpp"
 #include "analytics/account_valuator.hpp"
+#include "analytics/performance_risk.hpp"
+#include "analytics/trading_activity.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -43,9 +45,9 @@ void priceUniverseFromCloses(
 
 } // namespace
 
-template<ExecutionPolicy E>
+template<StrategyPolicy S, ExecutionPolicy E>
 BacktestResult BacktestEngine::run(
-    Strategy& strategy,
+    S& strategy,
     const InstrumentUniverse& universe,
     const HistoricalMarketData& market_data,
     const E& execution_model
@@ -65,7 +67,9 @@ BacktestResult BacktestEngine::run(
     const std::size_t slots = universe.size();
 
     // FR-02, FR-03: everything below is per-run state.
-    Account account = Account::forUniverse(config_.initial_cash, universe);
+    // Resolve multipliers once for accounting and trade analytics.
+    const auto trading_specs = makeTradingSpecs(universe);
+    Account account{config_.initial_cash, trading_specs};
     PendingOrderBook pending_orders{universe};
     OrderGenerator order_generator;
     const AccountValuator valuator;
@@ -80,19 +84,28 @@ BacktestResult BacktestEngine::run(
 
     std::vector<Date> dates;
     std::vector<double> equity_curve;
+    std::vector<PortfolioRisk> risk_history;
+    std::vector<TradingActivitySnapshot> trading_activity_history;
     dates.reserve(num_bars);
     equity_curve.reserve(num_bars);
+    risk_history.reserve(num_bars);
+    trading_activity_history.reserve(num_bars);
 
     // Reuse the price buffer across bars to avoid reallocating a
     // universe-wide vector every bar. The loop as a whole is NOT
     // allocation-free: the fills and the plan are returned by value, and
     // the book, the log and the strategy may each allocate.
     std::vector<double> unit_prices(slots, 0.0);
-    TargetWeights target_weights;
+    std::vector<double> position_market_values(slots, 0.0);
 
     AccountValuation valuation{};
 
     for (std::size_t bar = 0; bar < num_bars; ++bar) {
+        // Freeze the denominator before this bar's financing, execution costs
+        // and close-price changes. Activity uses accepted log entries only.
+        const double reference_equity = equity_curve.empty()
+            ? config_.initial_cash : equity_curve.back();
+        const std::size_t first_fill = execution_log.size();
 
         // Carried positions/cash accrue before execution. No event is charged
         // before bar 0 or beyond the last bar. Dividends use carried holdings.
@@ -134,6 +147,10 @@ BacktestResult BacktestEngine::run(
             execution_log.record(fill);
         }
 
+        trading_activity_history.push_back(computeTradingActivity(
+            execution_log.fills().subspan(first_fill), trading_specs, reference_equity
+        ));
+
         // Phase 3 (FR-07). Filled, cancelled and rejected orders are done with; the
         // book keeps only what is still working, so the generator in phase
         // 7 reconciles against live exposure alone. This invalidates every
@@ -148,14 +165,15 @@ BacktestResult BacktestEngine::run(
         priceUniverseFromCloses(market_data, bar, unit_prices);
 
         // Phase 5 (FR-08).
-        valuation = valuator.evaluateWithPrices(account, unit_prices);
-
+        valuation = valuator.evaluateWithPrices(account, unit_prices, position_market_values);
+        // Same close prices and settled account as the equity point. Working
+        // orders are deliberately excluded until their quantities execute.
+        risk_history.push_back(computePortfolioRisk(valuation, position_market_values));
         // Phase 6 (FR-09). StrategyContext exposes this bar and history
-        // behind it, never a later one. onBar returns false when the
-        // strategy has nothing new to say, and leaves the target alone --
-        // which is not the same as targeting zero, so there is nothing to
-        // reconcile and the existing orders stay as they are.
-        if (strategy.onBar(StrategyContext{market_data, bar}, target_weights)) {
+        // behind it, never a later one. nullopt means HOLD: preserve working
+        // orders. A present decision carries a complete weight/quantity target,
+        // including zero targets for FLATTEN. No output survives from a prior bar.
+        if (auto decision = strategy.onBar(StrategyContext{market_data, bar})) {
 
             // Phase 7 (FR-10). The generator reconciles the target against
             // the position AND what is still working, and returns every
@@ -164,7 +182,7 @@ BacktestResult BacktestEngine::run(
             // the order given is what makes a reversal possible at all.
             std::vector<OrderInstruction> plan =
                 order_generator.generate(
-                    target_weights, account, unit_prices, pending_orders
+                    *decision, account, unit_prices, pending_orders
                 );
 
             // The plan is dead once applied, so each order is moved into
@@ -198,6 +216,8 @@ BacktestResult BacktestEngine::run(
         valuation,
         config_.bars_per_year,
         std::move(rejections),
-        std::move(account_event_log)
+        std::move(account_event_log),
+        std::move(risk_history),
+        std::move(trading_activity_history)
     };
 }

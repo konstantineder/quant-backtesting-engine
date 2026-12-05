@@ -31,7 +31,6 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -135,16 +134,17 @@ BacktestEngine makeEngine(double cash = kCash) {
 //
 // A bar with no entry is a HOLD -- no emission at all, which the engine
 // must distinguish from an emitted weight of zero.
-class ScriptedStrategy final : public Strategy {
+class ScriptedStrategy {
 public:
     using Script = std::map<std::size_t, std::vector<double>>;
 
     explicit ScriptedStrategy(Script script) : script_(std::move(script)) {}
 
-    bool onBar(const StrategyContext& context, TargetWeights& out) override {
+    StrategyDecision onBar(const StrategyContext& context) {
+        TargetWeights out;
         const auto entry = script_.find(context.currentIndex());
         if (entry == script_.end()) {
-            return false;
+            return std::nullopt;
         }
 
         out.assign(context.numInstruments(), 0.0);
@@ -153,12 +153,9 @@ public:
         for (std::size_t slot = 0; slot < count; ++slot) {
             out[slot] = entry->second[slot];
         }
-        return true;
+        return PortfolioTarget{std::move(out)};
     }
 
-    std::unique_ptr<Strategy> clone() const override {
-        return std::make_unique<ScriptedStrategy>(script_);
-    }
 
 private:
     Script script_;

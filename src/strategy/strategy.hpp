@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <initializer_list>
-#include <memory>
 #include <vector>
 #include <variant>
 #include <optional>
@@ -56,16 +55,7 @@ using PortfolioTarget = std::variant<
     TargetQuantities
 >;
 
+// nullopt is HOLD. A present target describes the complete desired portfolio;
+// explicit all-zero weights/quantities mean FLATTEN. Quantities are positions,
+// never order deltas. Target shape and finite values are checked by the generator.
 using StrategyDecision = std::optional<PortfolioTarget>;
-
-class Strategy {
-public:
-    virtual ~Strategy() = default;
-
-    virtual bool onBar(
-        const StrategyContext& context,
-        TargetWeights& out
-    ) = 0;
-
-    virtual std::unique_ptr<Strategy> clone() const = 0;
-};

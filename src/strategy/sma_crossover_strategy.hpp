@@ -3,7 +3,6 @@
 #include "strategy/strategy.hpp"
 
 #include <cstddef>
-#include <memory>
 #include <optional>
 
 // Long-only SMA crossover: holds the instrument with full weight while the
@@ -13,7 +12,7 @@
 // most once per bar. A new backtest uses a fresh instance -- replaying a bar
 // or stepping back in history yields undefined signals, because the strategy
 // only reports target weights when its position changes.
-class SmaCrossoverStrategy final : public Strategy {
+class SmaCrossoverStrategy {
 public:
     SmaCrossoverStrategy(
         std::size_t instrument_index,
@@ -21,18 +20,15 @@ public:
         std::size_t long_window
     );
 
-    // Writes target weights into `out` and returns true only when the
-    // position changes: on the first valid bar, and on every switch between
-    // long and cash. Returns false during warmup and while the position is
-    // unchanged, leaving `out` untouched.
-    bool onBar(
-        const StrategyContext& context,
-        TargetWeights& out
-    ) override;
+    // Emits complete target weights on the first valid bar and each switch
+    // between long and cash. Warmup and unchanged signals return nullopt.
+    [[nodiscard]]
+    StrategyDecision onBar(const StrategyContext& context);
 
-    // Copies the configuration but not the signal state, so the clone emits
-    // again on its first valid bar.
-    std::unique_ptr<Strategy> clone() const override;
+    // Configuration-only reconstruction for an independent run. Ordinary
+    // value copying preserves the current signal state instead.
+    [[nodiscard]]
+    SmaCrossoverStrategy freshInstance() const;
 
     std::size_t instrumentIndex() const noexcept {
         return instrument_index_;

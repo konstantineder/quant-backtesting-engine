@@ -26,6 +26,7 @@ add_library(trader STATIC
     src/analytics/performance_metrics.cpp
     src/backtesting/backtest_engine.cpp
     src/analytics/performance_risk.cpp
+    src/analytics/trading_activity.cpp
 )
 
 target_include_directories(trader PUBLIC
@@ -66,6 +67,8 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(googletest)
 
     add_executable(portfolio_tests
+        test/analytics/test_performance_risk.cpp
+        test/analytics/test_trading_activity.cpp
         test/market_data/test_market_data.cpp
         test/market_data/test_market_context.cpp
         test/market_data/test_volatility_surface.cpp
@@ -76,6 +79,7 @@ if(BUILD_TESTING)
         test/backtesting/test_historical_market_data.cpp
         test/backtesting/test_backtest_context.cpp
         test/backtesting/test_sma_crossover_strategy.cpp
+        test/backtesting/test_strategy_policy.cpp
         test/trading/test_instrument_universe.cpp
         test/trading/test_trading_domain.cpp
         test/trading/test_order_state.cpp
@@ -95,6 +99,8 @@ if(BUILD_TESTING)
         test/execution/test_trading_constraints.cpp
         test/backtesting/test_trading_constraint_integration.cpp
         test/backtesting/test_liquidity_and_financing.cpp
+        test/backtesting/test_risk_history.cpp
+        test/backtesting/test_trading_activity_history.cpp
     )
     target_link_libraries(portfolio_tests PRIVATE trader GTest::gtest_main)
 

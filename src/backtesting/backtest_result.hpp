@@ -1,6 +1,8 @@
 #pragma once
 
 #include "analytics/performance_metrics.hpp"
+#include "analytics/performance_risk.hpp"
+#include "analytics/trading_activity.hpp"
 #include "common/types.hpp"
 #include "execution/execution_log.hpp"
 #include "analytics/account_valuation.hpp"
@@ -10,6 +12,7 @@
 #include <cstddef>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // Everything a finished backtest hands back.
@@ -18,7 +21,10 @@
 // processed bar; `execution_log` holds every fill in execution order, which
 // together with `account_event_log` makes the run replayable into a fresh
 // Account (events precede fills within a bar); `final_valuation` is the
-// mark-to-market of the last bar.
+// mark-to-market of the last bar. Engine-produced risk snapshots are aligned
+// with dates/equity at each close. Legacy manually constructed results may
+// omit the risk/activity histories. Risk snapshots include concentration. Activity entries contain executed notionals
+// for each bar, normalized by previous-close equity (initial cash on bar 0).
 //
 // A plain value type: a worker fills one of these and moves it out, so
 // nothing here is shared between parallel backtests.
@@ -33,16 +39,33 @@ public:
         AccountValuation final_valuation,
         double bars_per_year = TRADING_DAYS_PER_YEAR,
         std::vector<OrderRejection> rejections = {},
-        AccountEventLog account_event_log = {}
+        AccountEventLog account_event_log = {},
+        std::vector<PortfolioRisk> risk_history = {},
+        std::vector<TradingActivitySnapshot> trading_activity_history = {}
     ): dates_(std::move(dates)),
        equity_curve_(std::move(equity_curve)),
        execution_log_(std::move(execution_log)),
        final_valuation_(final_valuation),
        rejections_(std::move(rejections)),
-       account_event_log_(std::move(account_event_log)) {
+       account_event_log_(std::move(account_event_log)),
+       risk_history_(std::move(risk_history)),
+       trading_activity_history_(std::move(trading_activity_history)) {
         if (dates_.size() != equity_curve_.size()) {
             throw std::invalid_argument(
                 "Dates and equity curve must have the same length"
+            );
+        }
+
+        if (!risk_history_.empty() && risk_history_.size() != equity_curve_.size()) {
+            throw std::invalid_argument(
+                "Risk history and equity curve must have the same length"
+            );
+        }
+
+        if (!trading_activity_history_.empty() &&
+            trading_activity_history_.size() != equity_curve_.size()) {
+            throw std::invalid_argument(
+                "Trading activity history and equity curve must have the same length"
             );
         }
 
@@ -55,6 +78,14 @@ public:
 
     std::span<const double> equityCurve() const noexcept {
         return equity_curve_;
+    }
+
+    std::span<const PortfolioRisk> riskHistory() const noexcept {
+        return risk_history_;
+    }
+
+    std::span<const TradingActivitySnapshot> tradingActivityHistory() const noexcept {
+        return trading_activity_history_;
     }
 
     std::span<const Fill> fills() const noexcept {
@@ -90,5 +121,7 @@ private:
     AccountValuation final_valuation_{};
     std::vector<OrderRejection> rejections_;
     AccountEventLog account_event_log_;
+    std::vector<PortfolioRisk> risk_history_;
+    std::vector<TradingActivitySnapshot> trading_activity_history_;
     PerformanceMetrics metrics_{};
 };

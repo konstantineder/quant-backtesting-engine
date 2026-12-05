@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -89,7 +91,7 @@ protected:
         return snapshot;
     }
 
-    // equity - initialCash must equal realized + unrealized - fees.
+    // Include non-trade income/cost separately from commissions.
     static void expectConsistent(
         const AccountValuation& valuation,
         const Account& account
@@ -103,7 +105,7 @@ protected:
             valuation.net_pnl,
             valuation.realized_pnl +
                 valuation.unrealized_pnl -
-                valuation.total_fees,
+                valuation.total_fees + valuation.account_event_pnl,
             kThreshold
         );
         EXPECT_NEAR(
@@ -372,4 +374,132 @@ TEST_F(AccountValuationTest, RejectsUnusablePriceForAHeldPosition) {
         valuator.evaluateWithPrices(account, prices),
         std::invalid_argument
     );
+}
+
+TEST_F(AccountValuationTest, OutputBufferContainsSignedValuesInUniverseOrder) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kAapl, 10, 100, 2));
+    account.applyFill(fill(kMsft, -5, 200, 1));
+    account.applyFill(fill(kCall, 2, 10, .5));
+    const std::array prices{120.0, 220.0, 20.0};
+    std::vector<double> values(3, -999);
+    const auto result = valuator.evaluateWithPrices(account, prices, values);
+    EXPECT_DOUBLE_EQ(values[0], 1200);
+    EXPECT_DOUBLE_EQ(values[1], -1100);
+    EXPECT_DOUBLE_EQ(values[2], 1000); // 2 contracts * 20 premium * multiplier 25
+    EXPECT_DOUBLE_EQ(result.position_market_value, 1100);
+    EXPECT_DOUBLE_EQ(result.long_market_value, 2200);
+    EXPECT_DOUBLE_EQ(result.short_market_value, 1100);
+    expectConsistent(result, account);
+}
+
+TEST_F(AccountValuationTest, OutputBufferDoesNotChangeValuationOrAccount) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kAapl, 10, 100, 2));
+    account.applyFill(fill(kMsft, -5, 200, 1));
+    account.applyEvent(AccountEvent{AccountEventType::CASH_INTEREST, 5, kValuationDate, 0});
+    const std::array prices{120.0, 220.0, 20.0};
+    const auto omitted = valuator.evaluateWithPrices(account, prices);
+    const auto empty = valuator.evaluateWithPrices(account, prices, {});
+    std::array<double, 3> buffer{};
+    const auto output = valuator.evaluateWithPrices(account, prices, buffer);
+    const auto direct = valuator.evaluate(account, makeUniverse(), makeMarket(makeSnapshot()), pricer);
+    for (const auto* actual : {&empty, &output, &direct}) {
+        EXPECT_DOUBLE_EQ(actual->cash, omitted.cash);
+        EXPECT_DOUBLE_EQ(actual->position_market_value, omitted.position_market_value);
+        EXPECT_DOUBLE_EQ(actual->equity, omitted.equity);
+        EXPECT_DOUBLE_EQ(actual->realized_pnl, omitted.realized_pnl);
+        EXPECT_DOUBLE_EQ(actual->unrealized_pnl, omitted.unrealized_pnl);
+        EXPECT_DOUBLE_EQ(actual->total_fees, omitted.total_fees);
+        EXPECT_DOUBLE_EQ(actual->account_event_pnl, omitted.account_event_pnl);
+        EXPECT_DOUBLE_EQ(actual->net_pnl, omitted.net_pnl);
+        EXPECT_DOUBLE_EQ(actual->long_market_value, omitted.long_market_value);
+        EXPECT_DOUBLE_EQ(actual->short_market_value, omitted.short_market_value);
+    }
+    EXPECT_DOUBLE_EQ(account.cash(), kInitialCash + 2); // net zero trade notional, -3 fees, +5 income
+    EXPECT_DOUBLE_EQ(account.position(kAapl).quantity(), 10);
+    EXPECT_DOUBLE_EQ(account.position(kMsft).quantity(), -5);
+    expectConsistent(output, account);
+}
+
+TEST_F(AccountValuationTest, FlatSlotsAreZeroedWithoutReadingInvalidPrices) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kMsft, -5, 200));
+    const std::array prices{std::numeric_limits<double>::quiet_NaN(), 220.0,
+                            -std::numeric_limits<double>::infinity()};
+    std::array values{777.0, 777.0, 777.0};
+    const auto result = valuator.evaluateWithPrices(account, prices, values);
+    EXPECT_DOUBLE_EQ(values[0], 0);
+    EXPECT_DOUBLE_EQ(values[1], -1100);
+    EXPECT_DOUBLE_EQ(values[2], 0);
+    EXPECT_DOUBLE_EQ(result.position_market_value, -1100);
+}
+
+TEST_F(AccountValuationTest, ReusedBufferClearsClosedPositionsAndUpdatesOpenOnes) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kAapl, 10, 100));
+    account.applyFill(fill(kCall, 2, 10));
+    std::vector<double> values(3);
+    const auto* storage = values.data();
+    (void)valuator.evaluateWithPrices(account, std::array{120.0, 220.0, 20.0}, values);
+    EXPECT_DOUBLE_EQ(values[0], 1200);
+    EXPECT_DOUBLE_EQ(values[2], 1000);
+    account.applyFill(fill(kAapl, -10, 130));
+    (void)valuator.evaluateWithPrices(account,
+        std::array{std::numeric_limits<double>::quiet_NaN(), 220.0, 12.0}, values);
+    EXPECT_DOUBLE_EQ(values[0], 0);
+    EXPECT_DOUBLE_EQ(values[1], 0);
+    EXPECT_DOUBLE_EQ(values[2], 600);
+    account.applyFill(fill(kCall, -2, 12));
+    (void)valuator.evaluateWithPrices(account, std::array{-1.0, -1.0, -1.0}, values);
+    for (double value : values) EXPECT_DOUBLE_EQ(value, 0);
+    EXPECT_EQ(values.data(), storage);
+    EXPECT_EQ(values.size(), 3u);
+}
+
+TEST_F(AccountValuationTest, OutputSpanWritesOnlyItsBorrowedRange) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kAapl, .5, 100));
+    std::array storage{111.0, -1.0, -1.0, -1.0, 222.0};
+    (void)valuator.evaluateWithPrices(account, std::array{120.0, 220.0, 20.0},
+                                     std::span<double>{storage}.subspan(1, 3));
+    EXPECT_DOUBLE_EQ(storage[0], 111);
+    EXPECT_DOUBLE_EQ(storage[1], 60);
+    EXPECT_DOUBLE_EQ(storage[2], 0);
+    EXPECT_DOUBLE_EQ(storage[3], 0);
+    EXPECT_DOUBLE_EQ(storage[4], 222);
+}
+
+TEST_F(AccountValuationTest, RejectsEachIncorrectBufferSizeBeforeWriting) {
+    const Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    // Cover each independently invalid dimension, both invalid together, and
+    // both too-short/too-long buffers. A conjunction would miss several cases.
+    for (std::size_t price_size : {2u, 3u, 4u}) {
+        for (std::size_t output_size : {2u, 3u, 4u}) {
+            if (price_size == 3 && output_size == 3) continue;
+            SCOPED_TRACE(::testing::Message() << "prices=" << price_size << ", output=" << output_size);
+            const std::vector<double> prices(price_size, 100);
+            std::vector<double> output(output_size, 777);
+            EXPECT_THROW((void)valuator.evaluateWithPrices(account, prices, output),
+                         std::invalid_argument);
+            for (double value : output) EXPECT_DOUBLE_EQ(value, 777);
+        }
+    }
+    for (std::size_t price_size : {2u, 4u}) {
+        EXPECT_THROW((void)valuator.evaluateWithPrices(account, std::vector<double>(price_size), {}),
+                     std::invalid_argument);
+    }
+}
+
+TEST_F(AccountValuationTest, OutputBufferPreservesHeldPriceValidation) {
+    Account account = Account::forUniverse(kInitialCash, makeUniverse());
+    account.applyFill(fill(kAapl, 10, 100));
+    for (double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+        const std::array prices{bad, 220.0, 20.0};
+        std::array<double, 3> output{};
+        EXPECT_THROW((void)valuator.evaluateWithPrices(account, prices, output), std::invalid_argument);
+    }
+    EXPECT_DOUBLE_EQ(account.position(kAapl).quantity(), 10);
+    EXPECT_DOUBLE_EQ(account.cash(), kInitialCash - 1000);
 }

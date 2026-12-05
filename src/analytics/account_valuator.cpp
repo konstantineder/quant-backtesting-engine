@@ -3,12 +3,13 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <algorithm>
 
 namespace {
 
 // Folds one held position into the running valuation. `unit_price` is a
 // price per contract unit; the multiplier is applied here.
-void accumulatePosition(
+double accumulatePosition(
     AccountValuation& valuation,
     const PositionState& position,
     double unit_price,
@@ -50,6 +51,7 @@ void accumulatePosition(
         throw std::overflow_error("Non-finite valuation aggregate");
     }
 
+    return market_value;
 }
 
 void finalize(AccountValuation& valuation) {
@@ -121,15 +123,24 @@ AccountValuation AccountValuator::evaluate(
 
 AccountValuation AccountValuator::evaluateWithPrices(
     const Account& account,
-    std::span<const double> unit_prices
+    std::span<const double> unit_prices,
+    std::span<double> position_market_values
 ) const {
-    if (account.size() != unit_prices.size()) {
+    if (account.size() != unit_prices.size() ||
+        (!position_market_values.empty() &&
+         account.size() != position_market_values.size())) {
         throw std::invalid_argument(
-            "Account and price vector differ in size"
+            "Account, price vector or market value buffer differ in size"
         );
     }
 
     AccountValuation valuation = startValuation(account);
+
+    std::fill(
+        position_market_values.begin(),
+        position_market_values.end(),
+        0.0
+    );
 
     for (std::size_t offset = 0; offset < account.size(); ++offset) {
         const auto index = InstrumentIndex{offset};
@@ -139,12 +150,16 @@ AccountValuation AccountValuator::evaluateWithPrices(
             continue;
         }
 
-        accumulatePosition(
+        double market_value = accumulatePosition(
             valuation,
             position,
             unit_prices[offset],
             account.spec(index).contractMultiplier()
         );
+
+        if (!position_market_values.empty()) {
+            position_market_values[offset] = market_value;
+        }
     }
 
     finalize(valuation);

@@ -3,7 +3,7 @@
 #include "backtesting/backtest_config.hpp"
 #include "backtesting/backtest_result.hpp"
 #include "market_data/historical_market_data.hpp"
-#include "strategy/strategy.hpp"
+#include "strategy/strategy_policy.hpp"
 #include "instrument/instrument_universe.hpp"
 #include "execution/execution_policy.hpp"
 #include "execution/execution_model.hpp"
@@ -42,9 +42,9 @@
 // STATELESSNESS: every run builds its own Account, PendingOrderBook,
 // OrderGenerator and ExecutionLog, so the same engine can serve one run
 // after another and two runs over the same inputs produce the same result.
-// The Strategy is the exception -- it is passed by reference and carries
-// its own signal state, so a fresh instance (or clone()) belongs to each
-// run. The engine cannot enforce that.
+// The strategy is caller-owned and passed by reference without copying or
+// automatic reset. Each independent run needs a fresh instance; SMA provides
+// freshInstance() to reconstruct configuration without its signal state.
 //
 // PRICES: unit prices come from the market data's close column. That is
 // exactly right for cash instruments and NOT right for anything whose
@@ -69,9 +69,9 @@ class BacktestEngine {
 public:
     explicit BacktestEngine(BacktestConfig config);
 
-    template<ExecutionPolicy E = ExecutionModel<>>
+    template<StrategyPolicy S, ExecutionPolicy E = ExecutionModel<>>
     BacktestResult run(
-        Strategy& strategy,
+        S& strategy,
         const InstrumentUniverse& universe,
         const HistoricalMarketData& market_data,
         const E& execution_model = E{}

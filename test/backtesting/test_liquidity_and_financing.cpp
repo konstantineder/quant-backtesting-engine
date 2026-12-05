@@ -51,17 +51,17 @@ HistoricalMarketData data(std::vector<double> volumes = {20, 20, 20, 20, 20},
     }
     return HistoricalMarketData{std::move(dates), std::move(ids), std::move(ohlcv)};
 }
-class Script final : public Strategy {
+class Script {
 public:
     using Decisions = std::map<std::size_t, std::vector<double>>;
     explicit Script(Decisions script = {}) : script_(std::move(script)) {}
-    bool onBar(const StrategyContext& context, TargetWeights& out) override {
+    StrategyDecision onBar(const StrategyContext& context) {
+        TargetWeights out;
         const auto it = script_.find(context.currentIndex());
-        if (it == script_.end()) return false;
+        if (it == script_.end()) return std::nullopt;
         out = TargetWeights{it->second};
-        return true;
+        return PortfolioTarget{std::move(out)};
     }
-    std::unique_ptr<Strategy> clone() const override { return std::make_unique<Script>(*this); }
 private:
     Decisions script_;
 };

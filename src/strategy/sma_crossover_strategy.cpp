@@ -1,6 +1,7 @@
 #include "strategy/sma_crossover_strategy.hpp"
 
 #include <stdexcept>
+#include <utility>
 
 SmaCrossoverStrategy::SmaCrossoverStrategy(
     std::size_t instrument_index,
@@ -22,10 +23,10 @@ SmaCrossoverStrategy::SmaCrossoverStrategy(
     }
 }
 
-std::unique_ptr<Strategy> SmaCrossoverStrategy::clone() const {
-    // Deliberately not a copy of *this: the clone starts without signal
+SmaCrossoverStrategy SmaCrossoverStrategy::freshInstance() const {
+    // Deliberately not a copy of *this: the new instance starts without signal
     // state so it emits target weights on its own first valid bar.
-    return std::make_unique<SmaCrossoverStrategy>(
+    return SmaCrossoverStrategy(
         instrument_index_,
         short_window_,
         long_window_
@@ -44,10 +45,7 @@ double SmaCrossoverStrategy::computeSma(
     return sum_prices / static_cast<double>(window);
 }
 
-bool SmaCrossoverStrategy::onBar(
-    const StrategyContext& context,
-    TargetWeights& out
-) {
+StrategyDecision SmaCrossoverStrategy::onBar(const StrategyContext& context) {
     if (instrument_index_ >= context.numInstruments()) {
         throw std::out_of_range(
             "instrument_index out of range for market data"
@@ -57,7 +55,7 @@ bool SmaCrossoverStrategy::onBar(
     // The long SMA needs long_window_ bars including the current one;
     // long_window_ > 0 is guaranteed by the constructor.
     if (context.currentIndex() < long_window_ - 1) {
-        return false;
+        return std::nullopt;
     }
 
     const bool invested =
@@ -66,12 +64,13 @@ bool SmaCrossoverStrategy::onBar(
 
     if (previous_signal_.has_value() &&
         *previous_signal_ == invested) {
-        return false;
+        return std::nullopt;
     }
 
+    TargetWeights out;
     out.assign(context.numInstruments(), 0.0);
     out[instrument_index_] = invested ? 1.0 : 0.0;
 
     previous_signal_ = invested;
-    return true;
+    return PortfolioTarget{std::move(out)};
 }

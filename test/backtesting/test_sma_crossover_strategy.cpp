@@ -12,7 +12,6 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -125,6 +124,15 @@ BacktestEngine makeEngine() {
     };
 }
 
+void expectWeights(const StrategyDecision& decision, const std::vector<double>& expected) {
+    ASSERT_TRUE(decision.has_value());
+    ASSERT_TRUE(std::holds_alternative<TargetWeights>(*decision));
+    const auto& weights = std::get<TargetWeights>(*decision);
+    ASSERT_EQ(weights.size(), expected.size());
+    for (std::size_t slot = 0; slot < expected.size(); ++slot)
+        EXPECT_DOUBLE_EQ(weights[slot], expected[slot]);
+}
+
 } // namespace
 
 TEST(SmaCrossoverStrategyTest, RejectsInvalidWindows) {
@@ -136,161 +144,99 @@ TEST(SmaCrossoverStrategyTest, RejectsInvalidWindows) {
 }
 
 TEST(SmaCrossoverStrategyTest, Warmup_NoSignal) {
-    HistoricalMarketData market_data = makeRisingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-
-    TargetWeights weights;
-    for (std::size_t index = 0; index < kFirstValidIndex; ++index) {
-        StrategyContext context(market_data, index);
-        EXPECT_FALSE(strategy.onBar(context, weights))
-            << "unexpected signal at index " << index;
-        EXPECT_TRUE(weights.empty());
-    }
+    const auto data = makeRisingData();
+    auto strategy = makeStrategy();
+    for (std::size_t bar = 0; bar < kFirstValidIndex; ++bar)
+        EXPECT_FALSE(strategy.onBar(StrategyContext{data, bar}).has_value());
 }
 
 TEST(SmaCrossoverStrategyTest, FirstValidBar_EmitsLongSignal) {
-    HistoricalMarketData market_data = makeRisingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-    StrategyContext context(market_data, kFirstValidIndex);
-
-    TargetWeights weights;
-    ASSERT_TRUE(strategy.onBar(context, weights));
-
-    ASSERT_EQ(weights.size(), 2u);
-    EXPECT_DOUBLE_EQ(weights[0], 1.0);
-    EXPECT_DOUBLE_EQ(weights[1], 0.0);
+    const auto data = makeRisingData();
+    auto strategy = makeStrategy();
+    expectWeights(strategy.onBar(StrategyContext{data, kFirstValidIndex}), {1, 0});
 }
 
 // The first valid bar emits even when the position is cash, so the engine
 // learns the intended target weights instead of guessing them.
 TEST(SmaCrossoverStrategyTest, FirstValidBar_EmitsCashSignal) {
-    HistoricalMarketData market_data = makeFallingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-    StrategyContext context(market_data, kFirstValidIndex);
-
-    TargetWeights weights;
-    ASSERT_TRUE(strategy.onBar(context, weights));
-
-    ASSERT_EQ(weights.size(), 2u);
-    EXPECT_DOUBLE_EQ(weights[0], 0.0);
-    EXPECT_DOUBLE_EQ(weights[1], 0.0);
+    const auto data = makeFallingData();
+    auto strategy = makeStrategy();
+    expectWeights(strategy.onBar(StrategyContext{data, kFirstValidIndex}), {0, 0});
 }
 
 TEST(SmaCrossoverStrategyTest, UnchangedSignal_NoEmission) {
-    HistoricalMarketData market_data = makeRisingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-
-    TargetWeights weights;
-    StrategyContext first(market_data, kFirstValidIndex);
-    ASSERT_TRUE(strategy.onBar(first, weights));
-
-    // Prices keep rising, so the position stays long and nothing is emitted.
-    for (std::size_t index = kFirstValidIndex + 1; index < 5; ++index) {
-        StrategyContext context(market_data, index);
-        TargetWeights untouched{-1.0};
-        EXPECT_FALSE(strategy.onBar(context, untouched))
-            << "unexpected re-emission at index " << index;
-        ASSERT_EQ(untouched.size(), 1u);
-        EXPECT_DOUBLE_EQ(untouched[0], -1.0);
-    }
+    const auto data = makeRisingData();
+    auto strategy = makeStrategy();
+    expectWeights(strategy.onBar(StrategyContext{data, kFirstValidIndex}), {1, 0});
+    for (std::size_t bar = kFirstValidIndex + 1; bar < data.numDates(); ++bar)
+        EXPECT_FALSE(strategy.onBar(StrategyContext{data, bar}).has_value());
 }
 
 TEST(SmaCrossoverStrategyTest, EmitsOnEveryPositionSwitch) {
-    HistoricalMarketData market_data = makeSwitchingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-
-    // Expected weight on the traded instrument at each emitting bar.
-    const std::vector<std::pair<std::size_t, double>> expected{
-        {3u, 1.0},   // first valid bar: long
-        {6u, 0.0},   // long -> cash
-        {11u, 1.0},  // cash -> long
-    };
-
+    const auto data = makeSwitchingData();
+    auto strategy = makeStrategy();
+    const std::vector<std::pair<std::size_t, double>> expected{{3,1}, {6,0}, {11,1}};
     std::vector<std::pair<std::size_t, double>> emitted;
-    TargetWeights weights;
-    for (std::size_t index = 0; index < 12; ++index) {
-        StrategyContext context(market_data, index);
-        if (strategy.onBar(context, weights)) {
+    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
+        if (auto decision = strategy.onBar(StrategyContext{data, bar})) {
+            ASSERT_TRUE(std::holds_alternative<TargetWeights>(*decision));
+            const auto& weights = std::get<TargetWeights>(*decision);
             ASSERT_EQ(weights.size(), 2u);
-            emitted.emplace_back(index, weights[0]);
+            emitted.emplace_back(bar, weights[0]);
         }
     }
-
     EXPECT_EQ(emitted, expected);
 }
 
 TEST(SmaCrossoverStrategyTest, TradesTheSelectedInstrumentOnly) {
-    HistoricalMarketData market_data = makeMarketData(
-        {100.0, 100.0, 100.0, 100.0, 100.0},
-        {100.0, 101.0, 102.0, 103.0, 104.0}
-    );
-    SmaCrossoverStrategy strategy = makeStrategy(1);
-    StrategyContext context(market_data, kFirstValidIndex);
-
-    TargetWeights weights;
-    ASSERT_TRUE(strategy.onBar(context, weights));
-
-    EXPECT_DOUBLE_EQ(weights[0], 0.0);
-    EXPECT_DOUBLE_EQ(weights[1], 1.0);
+    const auto data = makeMarketData({100,100,100,100,100}, {100,101,102,103,104});
+    auto strategy = makeStrategy(1);
+    expectWeights(strategy.onBar(StrategyContext{data, kFirstValidIndex}), {0, 1});
 }
 
-TEST(SmaCrossoverStrategyTest, OverwritesStaleWeights) {
-    HistoricalMarketData market_data = makeFallingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
-    StrategyContext context(market_data, kFirstValidIndex);
-
-    TargetWeights weights{0.5, 0.5, 0.5, 0.5};
-    ASSERT_TRUE(strategy.onBar(context, weights));
-
-    ASSERT_EQ(weights.size(), 2u);
-    EXPECT_DOUBLE_EQ(weights[0], 0.0);
-    EXPECT_DOUBLE_EQ(weights[1], 0.0);
+TEST(SmaCrossoverStrategyTest, EmitsCompleteUniverseTarget) {
+    const auto data = makeFallingData();
+    auto strategy = makeStrategy();
+    expectWeights(strategy.onBar(StrategyContext{data, kFirstValidIndex}), {0, 0});
 }
 
 TEST(SmaCrossoverStrategyTest, RejectsOutOfRangeInstrument) {
-    HistoricalMarketData market_data = makeRisingData();
-    SmaCrossoverStrategy strategy = makeStrategy(7);
-    StrategyContext context(market_data, kFirstValidIndex);
-
-    TargetWeights weights;
-    EXPECT_THROW(strategy.onBar(context, weights), std::out_of_range);
+    const auto data = makeRisingData();
+    auto strategy = makeStrategy(7);
+    EXPECT_THROW((void)strategy.onBar(StrategyContext{data, kFirstValidIndex}), std::out_of_range);
 }
 
-TEST(SmaCrossoverStrategyTest, Clone_CopiesConfiguration) {
+TEST(SmaCrossoverStrategyTest, FreshInstanceCopiesConfiguration) {
     SmaCrossoverStrategy strategy(1, 3, 7);
 
-    std::unique_ptr<Strategy> copy = strategy.clone();
-    ASSERT_NE(copy, nullptr);
-
-    const auto* typed =
-        dynamic_cast<const SmaCrossoverStrategy*>(copy.get());
-    ASSERT_NE(typed, nullptr);
-    EXPECT_NE(typed, &strategy);
-    EXPECT_EQ(typed->instrumentIndex(), 1u);
-    EXPECT_EQ(typed->shortWindow(), 3u);
-    EXPECT_EQ(typed->longWindow(), 7u);
+    const auto copy = strategy.freshInstance();
+    EXPECT_EQ(copy.instrumentIndex(), 1u);
+    EXPECT_EQ(copy.shortWindow(), 3u);
+    EXPECT_EQ(copy.longWindow(), 7u);
 }
 
-TEST(SmaCrossoverStrategyTest, Clone_ResetsSignalState) {
-    HistoricalMarketData market_data = makeRisingData();
-    SmaCrossoverStrategy strategy = makeStrategy();
+TEST(SmaCrossoverStrategyTest, FreshInstanceResetsSignalState) {
+    const auto data = makeRisingData();
+    auto original = makeStrategy();
+    for (std::size_t bar = 0; bar < data.numDates(); ++bar)
+        (void)original.onBar(StrategyContext{data, bar});
+    const StrategyContext last{data, 4};
+    EXPECT_FALSE(original.onBar(last).has_value());
+    auto fresh = original.freshInstance();
+    expectWeights(fresh.onBar(last), {1, 0});
+}
 
-    // Drive the original past its first emission, so it is now silent.
-    TargetWeights weights;
-    for (std::size_t index = 0; index < 5; ++index) {
-        StrategyContext context(market_data, index);
-        strategy.onBar(context, weights);
-    }
-    StrategyContext last(market_data, 4);
-    ASSERT_FALSE(strategy.onBar(last, weights));
-
-    // The clone has no signal state, so it emits again on its first bar.
-    std::unique_ptr<Strategy> copy = strategy.clone();
-    TargetWeights clone_weights;
-    ASSERT_TRUE(copy->onBar(last, clone_weights));
-
-    ASSERT_EQ(clone_weights.size(), 2u);
-    EXPECT_DOUBLE_EQ(clone_weights[0], 1.0);
+TEST(SmaCrossoverStrategyTest, ValueCopyPreservesStateWhileFreshInstanceLeavesOriginalUntouched) {
+    const auto data = makeRisingData();
+    auto original = makeStrategy();
+    const StrategyContext context{data, kFirstValidIndex};
+    expectWeights(original.onBar(context), {1, 0});
+    auto copy = original;
+    auto fresh = original.freshInstance();
+    EXPECT_FALSE(copy.onBar(context).has_value());
+    EXPECT_FALSE(original.onBar(context).has_value());
+    expectWeights(fresh.onBar(context), {1, 0});
+    EXPECT_FALSE(original.onBar(context).has_value());
 }
 
 // ----------------------------------------- the strategy under the engine --
@@ -372,9 +318,9 @@ TEST(SmaCrossoverStrategyTest, EngineRun_TradesTheSelectedInstrumentOnly) {
     }
 }
 
-// A clone carries the configuration but no signal state, so running it
+// A fresh instance carries configuration but no signal state, so running it
 // from scratch reproduces the original run exactly.
-TEST(SmaCrossoverStrategyTest, EngineRun_CloneReproducesTheRun) {
+TEST(SmaCrossoverStrategyTest, EngineRunFreshInstanceReproducesTheRun) {
     const BacktestEngine engine = makeEngine();
     HistoricalMarketData market_data = makeSwitchingData();
 
@@ -382,22 +328,31 @@ TEST(SmaCrossoverStrategyTest, EngineRun_CloneReproducesTheRun) {
     const BacktestResult reference =
         engine.run(original, makeUniverse(), market_data);
 
-    const std::unique_ptr<Strategy> worker = original.clone();
-    const BacktestResult cloned =
-        engine.run(*worker, makeUniverse(), market_data);
+    auto worker = original.freshInstance();
+    const BacktestResult repeated =
+        engine.run(worker, makeUniverse(), market_data);
 
-    ASSERT_EQ(reference.numBars(), cloned.numBars());
+    ASSERT_EQ(reference.numBars(), repeated.numBars());
     for (std::size_t bar = 0; bar < reference.numBars(); ++bar) {
         EXPECT_DOUBLE_EQ(
-            reference.equityCurve()[bar], cloned.equityCurve()[bar]
+            reference.equityCurve()[bar], repeated.equityCurve()[bar]
         ) << "bar " << bar;
     }
 
-    ASSERT_EQ(reference.fills().size(), cloned.fills().size());
+    ASSERT_EQ(reference.fills().size(), repeated.fills().size());
     for (std::size_t i = 0; i < reference.fills().size(); ++i) {
-        EXPECT_EQ(reference.fills()[i].barIndex(), cloned.fills()[i].barIndex());
+        EXPECT_EQ(reference.fills()[i].barIndex(), repeated.fills()[i].barIndex());
         EXPECT_DOUBLE_EQ(
-            reference.fills()[i].quantity(), cloned.fills()[i].quantity()
+            reference.fills()[i].quantity(), repeated.fills()[i].quantity()
         );
     }
+}
+
+TEST(SmaCrossoverStrategyTest, EarlierDecisionRetainsItsTargetAfterLaterEmissions) {
+    const auto data = makeSwitchingData();
+    auto strategy = makeStrategy();
+    const auto first = strategy.onBar(StrategyContext{data, 3});
+    const auto second = strategy.onBar(StrategyContext{data, 6});
+    expectWeights(first, {1, 0});
+    expectWeights(second, {0, 0});
 }

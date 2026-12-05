@@ -28,10 +28,13 @@ public:
     // Same valuation from unit prices that were computed elsewhere -- one
     // per universe slot, aligned with InstrumentIndex. Flat slots are
     // never read, so a slot without a usable price is harmless as long as
-    // nothing is held in it.
+    // nothing is held in it. The optional output span must be empty or have
+    // account.size() elements. It receives signed, multiplier-adjusted market
+    // values in InstrumentIndex order, overwriting flat slots with zero.
     AccountValuation evaluateWithPrices(
         const Account& account,
-        std::span<const double> unit_prices
+        std::span<const double> unit_prices,
+        std::span<double> position_market_values = std::span<double>()
     ) const;
 
     // Prices every slot of the universe into `out`, which is resized to

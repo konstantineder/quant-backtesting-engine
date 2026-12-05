@@ -15,7 +15,6 @@
 #include <cmath>
 #include <limits>
 #include <cstddef>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -90,20 +89,18 @@ BacktestEngine makeEngine(double cash = kInitialCash) {
 // Holds a constant weight from the first bar on, re-emitting it on every
 // bar. Useful for pinning down the bar on which execution happens, which
 // the SMA strategy's warmup would otherwise obscure.
-class AlwaysTargetStrategy final : public Strategy {
+class AlwaysTargetStrategy {
 public:
     explicit AlwaysTargetStrategy(double weight) : weight_(weight) {}
 
-    bool onBar(const StrategyContext& context, TargetWeights& out) override {
+    StrategyDecision onBar(const StrategyContext& context) {
+        TargetWeights out;
         out.assign(context.numInstruments(), 0.0);
         out[0] = weight_;
         ++calls_;
-        return true;
+        return PortfolioTarget{std::move(out)};
     }
 
-    std::unique_ptr<Strategy> clone() const override {
-        return std::make_unique<AlwaysTargetStrategy>(weight_);
-    }
 
     std::size_t calls() const noexcept { return calls_; }
 
@@ -113,15 +110,12 @@ private:
 };
 
 // Never emits a target, so the account must stay exactly as it started.
-class PassiveStrategy final : public Strategy {
+class PassiveStrategy {
 public:
-    bool onBar(const StrategyContext&, TargetWeights&) override {
-        return false;
+    StrategyDecision onBar(const StrategyContext&) {
+        return std::nullopt;
     }
 
-    std::unique_ptr<Strategy> clone() const override {
-        return std::make_unique<PassiveStrategy>();
-    }
 };
 
 } // namespace
