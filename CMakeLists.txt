@@ -18,6 +18,8 @@ add_library(trader STATIC
     src/market_data/historical_market_data.cpp
     src/strategy/strategy_context.cpp
     src/strategy/sma_crossover_strategy.cpp
+    src/strategy/graph/strategy_graph.cpp
+    src/strategy/graph/scalar_value.cpp
     src/instrument/instrument_universe.cpp
     src/position/position_state.cpp
     src/instrument/instrument_trading_spec.cpp
@@ -27,6 +29,8 @@ add_library(trader STATIC
     src/backtesting/backtest_engine.cpp
     src/analytics/performance_risk.cpp
     src/analytics/trading_activity.cpp
+    src/strategy/graph/graph_compiler.cpp
+    src/strategy/graph/compiled_strategy_graph.cpp
 )
 
 target_include_directories(trader PUBLIC
@@ -67,6 +71,9 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(googletest)
 
     add_executable(portfolio_tests
+        test/strategy/graph/test_strategy_graph.cpp
+        test/strategy/graph/test_graph_compiler.cpp
+        test/strategy/graph/test_compiled_strategy_graph.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp
         test/market_data/test_market_data.cpp
