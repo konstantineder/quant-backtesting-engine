@@ -87,6 +87,9 @@ if(BUILD_TESTING)
         test/strategy/graph/test_parameter_set.cpp
         test/strategy/graph/test_graph_evaluator.cpp
         test/strategy/graph/test_graph_runtime_state.cpp
+        test/strategy/graph/test_stateful_time_series.cpp
+        test/strategy/time_series/test_ring_buffer.cpp
+        test/strategy/time_series/test_kernels.cpp
         test/strategy/graph/test_graph_strategy.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp
@@ -124,6 +127,10 @@ if(BUILD_TESTING)
         test/backtesting/test_trading_activity_history.cpp
     )
     target_link_libraries(portfolio_tests PRIVATE trader GTest::gtest_main)
+
+    add_executable(time_series_allocation_check test/strategy/time_series/allocation_check.cpp)
+    target_link_libraries(time_series_allocation_check PRIVATE trader)
+    add_test(NAME TimeSeriesAllocationCheck COMMAND time_series_allocation_check)
 
     include(GoogleTest)
     gtest_discover_tests(portfolio_tests)
