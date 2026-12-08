@@ -10,7 +10,7 @@ This project provides a quantitative research engine built around explicit tradi
 
 Native C++ strategies use concept-based interfaces. A second strategy path is under development: declarative computational graphs that compile into an owning, read-only execution plan with validated types and resolved instrument indices.
 
-**Current status:** native backtesting and graph compilation are implemented. Graph evaluation, Python strategy definitions, and parallel batch execution are planned.
+**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Rolling graph indicators, Python strategy definitions, and parallel batch execution are planned.
 
 ---
 
@@ -57,12 +57,15 @@ Native C++ strategies use concept-based interfaces. A second strategy path is un
 - Value-based nodes represented with flat `std::variant` types.
 - Stable, graph-local `NodeId` and `ParameterId` identifiers.
 - Constants and typed parameter definitions (`double`, `int64_t`, and `bool`).
+- Per-run parameter sets with named overrides, exact type validation, and index-based access.
 - OHLCV sources, arithmetic, comparisons, logical operations, and conditional expressions.
 - Output metadata for target weights or quantities, optional emission conditions, and emission modes.
 - Static type analysis, including numeric promotion and output validation.
 - Compilation into an owning `CompiledStrategyGraph` with instrument indices and targets arranged in universe order.
+- Per-bar evaluation with reusable result buffers, typed arithmetic, and explicit division-by-zero and overflow errors.
+- `GraphStrategy` produces weight or quantity targets with optional emission conditions and `EVERY_BAR` / `ON_CHANGE` policies.
 
-The builder accepts dependencies only on existing nodes, so insertion order is already topological. Graph compilation is available independently; compiled graphs cannot yet be executed as strategies.
+The builder accepts dependencies only on existing nodes, so insertion order is already topological. `GraphStrategy` satisfies the same `StrategyPolicy` concept as native strategies; each independent run uses a fresh instance with its own parameter, evaluation, and emission state.
 
 ---
 
@@ -104,26 +107,19 @@ Each bar follows a defined sequence:
 
 New orders never fill on their submission bar. Slippage is included in execution prices; commission is recorded separately as a fee.
 
-### Graph Compilation
+### Strategy Graph Example
 
-```text
-StrategyGraph + InstrumentUniverse
-                 |
-           GraphCompiler
-           - type analysis
-           - instrument resolution
-           - complete output coverage
-                 |
-       CompiledStrategyGraph
-       - compiled nodes and types
-       - parameter definitions
-       - output in universe order
-       - owned instrument identifiers
-                 |
-       GraphEvaluator / GraphStrategy  [planned]
-```
+![Strategy graph with typed source nodes, a comparison, and a conditional target weight](docs/images/strategy-graph.svg)
 
-Compiled plans own their data and expose read-only access. They do not depend on the lifetime of the source graph, universe, or registry. Future backtests will share these plans while keeping evaluation state and parameter values separate.
+This single-instrument example compares the current AAPL close with an integer threshold parameter. `WhereNode` selects a 50% target weight when the comparison is true and a zero weight otherwise. Nodes are evaluated in ascending `NodeId` order, so every dependency is available before its user. The dashed output box is metadata mapping the final node to an instrument, rather than another computation node.
+
+### Graph Compilation & Evaluation
+
+![Compilation of a strategy graph and per-bar evaluation through to next-bar order execution](docs/images/graph-evaluation.svg)
+
+Compilation validates the graph and resolves instrument mappings once. On each bar, `GraphEvaluator` computes node values using run-local parameters and reusable buffers. `GraphStrategy` applies `emit_when` and the selected emission policy, then returns HOLD or a complete portfolio target. The engine reconciles emitted targets into orders, which can fill at the next bar's open at the earliest.
+
+Compiled plans own their data and expose read-only access. They do not depend on the lifetime of the source graph, universe, or registry. Strategy instances can share these plans while keeping evaluation state and parameter values separate.
 
 ---
 
@@ -245,10 +241,10 @@ Tests use explicit expected values to check financial behaviour. Performance ben
 - [x] Portfolio targets, next-bar execution, costs, partial fills, and cash-only admission.
 - [x] Financing events, accounting, valuation, risk, and trading activity histories.
 - [x] Graph construction, parameter definitions, type analysis, and compiled instrument mappings.
-- [ ] Runtime parameter overrides and validation per backtest.
-- [ ] Graph evaluation with independent execution buffers and explicit numerical-error semantics.
+- [x] Runtime parameter overrides and validation per backtest.
+- [x] Graph evaluation with independent execution buffers and explicit numerical-error semantics.
 - [ ] Rolling indicators and historical operations: SMA, EMA, standard deviation, and lag.
-- [ ] `GraphStrategy` integration with native/graph equivalence tests.
+- [x] `GraphStrategy` integration with native/graph equivalence tests.
 - [ ] Common-subexpression deduplication and further compiler optimizations.
 - [ ] Declarative Python API through pybind11, with evaluation remaining in C++.
 - [ ] Parallel batch execution with shared immutable plans and worker-local state.
