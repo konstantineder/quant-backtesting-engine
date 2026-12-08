@@ -1,0 +1,309 @@
+# TS-001.B–L: Implementierungsstand und Ausführungsablauf
+
+Diese Dokumentation beschreibt die implementierte native Architektur. TS-001.A war bereits vorhanden; B bis L ergänzen Verfügbarkeit, historische Zustände und Zeitreihenoperationen. Die bestehenden numerischen Exceptions bleiben ausdrücklich erhalten.
+
+## 1. Roadmap und aktueller Status
+
+| Ticket | Implementiert | Zuständigkeit |
+|---|---|---|
+| A | Ja, zuvor | Expliziter `GraphRuntimeState`, `ParameterSet`, eigener Ergebnisbuffer pro Lauf |
+| B | Ja | Separate Verfügbarkeit, Weitergabe durch bestehende Nodes, HOLD bei unverfügbaren Outputs |
+| C | Ja | `RingBuffer<T>` mit fester Kapazität und chronologischer Iteration |
+| D | Ja | `LagConfig`, `LagState`, `update(LagState&, Observation)` |
+| E | Ja | Symbolischer `TimeSeriesNode`, Config-Variant und Graphbau-Methoden |
+| F | Ja | Spezifische kompilierte Nodes und typisiertes `TimeSeriesStateLayout` |
+| G | Ja | Typprüfung, Spezialisierung und deterministische Zustandsindizes im bestehenden Compiler |
+| H | Ja | `TimeSeriesRuntimeState` mit unabhängigen Lag-, SMA- und RollingStd-Pools |
+| I | Ja | Direkte Auswertung im vorhandenen `CompiledNode`-Visitor und Zeitfolgeprüfung |
+| J | Ja | Inkrementeller SMA mit vollständigen gültigen Fenstern und Aggregate-Recovery |
+| K | Ja | Rolling Standard Deviation mit `ddof`, zentrierten Momenten und Recovery |
+| L | Ja | Konservative Historienanforderungen je Node und für den vollständigen Output |
+| M | Offen | Native `Expression`-DSL; dafür fehlt zunächst die allgemeine Expression-/Ownership-Schicht |
+| N | Offen | pybind11, Python-API, Method-Chaining und Typ-Stubs |
+| O | Offen | Vollständige Mean-Reversion-Referenzstrategie, anschließend Python-Äquivalenz |
+| P | Offen | Durchsatz-, Speicher- und Parallelitätsbenchmarks; der Allokations-Regressionscheck ist bereits vorhanden |
+
+EMA, dynamische Fenstergrößen, generische Kernel-Registries und Compileroptimierungen gehören nicht zu B–L.
+
+## 2. Die Komponenten und ihr Zweck
+
+| Komponente | Inhalt | Warum sie existiert |
+|---|---|---|
+| `TimeSeriesConfig` | `LagConfig`, `SMAConfig`, `RollingStdConfig` | Fachliche Konfiguration beim Graphbau |
+| `TimeSeriesNode` | Eingabe-IDs und Config-Variant | Gemeinsame symbolische Darstellung |
+| `CompiledLagNode` | Eine feste Eingabe und Lag-Poolindex | Vorbereiteter Zugriff ohne Config-Dispatch pro Bar |
+| `CompiledSMANode` | Eine feste Eingabe und SMA-Poolindex | Direkte Zuordnung zum SMA-Zustand |
+| `CompiledRollingStdNode` | Eine feste Eingabe und RollingStd-Poolindex | Direkte Zuordnung zum Varianzzustand |
+| `TimeSeriesStateLayout` | Typisierte Konfigurationsvektoren | Unveränderlicher Bauplan für Laufzeitzustände |
+| `CompiledStrategyGraph` | Nodes, Typen, Instrumentzuordnung, Output, Layout, Historienanforderungen | Gemeinsam nutzbarer, lesend zugänglicher Ausführungsplan |
+| `GraphRuntimeState` | Planbesitz, Parameter, Werte, Verfügbarkeit, Historien, Zeitfolge, Fehlerstatus | Sämtliche veränderlichen Daten eines Laufs |
+| `TimeSeriesRuntimeState` | Drei typisierte Zustandspools | Kapselt die operationsspezifischen Historien |
+| `GraphEvaluator` | Gemeinsamer unveränderlicher Plan | Führt den bestehenden flachen CompiledNode-Visitor aus |
+| `GraphStrategy` | Evaluator, Runtime und zuletzt emittiertes Target | Übersetzt gültige Ergebnisse in `StrategyDecision` |
+| `BacktestEngine` | Generische Portfolio-, Order- und Ausführungslogik | Verarbeitet weiterhin jede `StrategyPolicy` ohne Graph-Sonderpfad |
+
+Es gibt keinen generischen `CompiledTimeSeriesNode`, keinen verschachtelten kompilierten Operationsvariant und keine Funktionszeigertabelle. Die konkreten kompilierten Typen wählen die überladenen freien `update()`-Funktionen bereits beim Übersetzen des C++-Visitors aus.
+
+## 3. Phase 1: Strategiegraph bauen
+
+Der Aufrufer erzeugt `StrategyGraph` und fügt Quellen und Berechnungen hinzu. Beispielsweise:
+
+```cpp
+StrategyGraph graph;
+const auto price = graph.add(MarketDataNode{
+    InstrumentId{"AAPL"}, MarketDataField::CLOSE
+});
+const auto previous = graph.lag(price, 1);
+const auto mean = graph.sma(price, 20);
+const auto volatility = graph.rollingStd(price, 20, 1);
+```
+
+`lag()`, `sma()` und `rollingStd()` sind lesbare Builder-Methoden auf NodeId-Ebene. Sie ersetzen keine spätere Expression-DSL. Alle delegieren an:
+
+```cpp
+graph.timeSeries(inputs, config)
+```
+
+Diese Methode erstellt einen `TimeSeriesNode` und ruft `StrategyGraph::add()` auf. `add()` prüft vor jeder Änderung:
+
+1. Genau eine Eingabe für die aktuellen Operationen.
+2. Existierende Eingabe-IDs; dadurch bleibt die Einfügereihenfolge topologisch.
+3. Lag: `periods > 0`.
+4. SMA: `window > 0`.
+5. RollingStd: `window > 0` und `ddof < window`.
+
+Fehler verändern weder den Graphen noch die nächste NodeId. Das ist ausschließlich symbolischer Aufbau: noch keine Ringbuffer, historischen Werte oder numerischen Updates.
+
+## 4. Phase 2: Einmal kompilieren
+
+Nach der Output-Definition:
+
+```cpp
+const auto plan = std::make_shared<const CompiledStrategyGraph>(
+    GraphCompiler::compile(graph, universe)
+);
+```
+
+`compile()` führt zuerst `analyzeTypes()` aus. Alle Zeitreihenoperationen akzeptieren numerische Eingaben und liefern `DOUBLE`. `INT64` wird beim Lesen in die numerischen Kernels konvertiert; dabei ist die übliche Rundung nach double möglich. BOOL ist als Zeitreiheneingabe ausgeschlossen. Die Typregeln der übrigen Nodes bleiben erhalten.
+
+Danach verarbeitet der Compiler alle Nodes in Einfügereihenfolge:
+
+- Marktdateninstrumente werden zu `InstrumentIndex` aufgelöst.
+- `timeSeriesHistory()` berechnet den Historienbedarf.
+- `compileTimeSeries()` besucht den symbolischen Config-Variant.
+- Die Konfiguration wird an den passenden Layout-Pool angehängt.
+- Dessen vorherige Größe wird zum Zustandsindex.
+- Ein spezifischer kompilierter Node wird direkt in den vorhandenen `CompiledNode`-Variant geschrieben.
+
+Beispiel:
+
+```text
+Symbolisch:  TimeSeriesNode{ {Node 4}, SMAConfig{20} }
+Kompiliert:  CompiledSMANode{ Node 4, state_index = 0 }
+Layout:      sma_states[0] = SMAConfig{20}
+```
+
+Der kompilierte Node benötigt die Fenstergröße nicht selbst; sie wird beim Erzeugen des Laufzeitzustands in die Bufferkapazität übersetzt. Lag-Index 0 und SMA-Index 0 dürfen gleichzeitig existieren: Indizes gelten jeweils innerhalb ihres typisierten Pools.
+
+`validate(config)` wird auch beim Kompilieren und bei direkter Zustandserzeugung verwendet. Dadurch funktionieren die numerischen Kernels unabhängig vom Graph-Builder sicher. Es gibt keine Konfigurationsprüfung innerhalb der normalen Graph-Auswertung.
+
+Bei dieser Phase entstehen Konfigurationsvektoren, aber noch keine historischen Ringbuffer. Output-Zuordnung, vollständige Universumsabdeckung und bestehende Instrumentvalidierung bleiben erhalten.
+
+### Historienanforderungen
+
+| Operation | Vorhergehende Beobachtungen unter vollständigen, numerisch gültigen Eingaben |
+|---|---|
+| Constant, Parameter, MarketData | 0 |
+| Gewöhnliche Operation | Maximum der Eingabeanforderungen |
+| Lag(p) | Eingangshistorie + p |
+| SMA(w), RollingStd(w) | Eingangshistorie + w − 1 |
+| Where | Maximum aus Bedingung und beiden Zweigen |
+
+Die Addition ist gegen size_t-Überlauf geprüft. `requiredHistory()` liefert einen Eintrag je Node. `outputRequiredHistory()` liefert das Maximum aller Targets und einer vorhandenen Emissionsbedingung.
+
+Beispiel: Price 0 → Lag(1) 1 → Returns 1 → RollingStd(20) 20 → SMA(5) 24.
+
+Diese Angaben sind konservative Metadaten. Sie ersetzen keine Laufzeitverfügbarkeit und dürfen nicht dazu verwendet werden, die ersten Bars zu überspringen: Historien müssen bereits während des Warm-ups fortgeschrieben werden. Where kann wegen der ausgewählten-Zweig-Regel früher verfügbar sein als die konservative Schätzung.
+
+## 5. Phase 3: Einmal pro unabhängigem Lauf initialisieren
+
+```cpp
+GraphStrategy strategy{plan, overrides};
+```
+
+Die Konstruktion erfolgt in dieser Reihenfolge:
+
+1. `GraphStrategy` übernimmt den gemeinsam besessenen, unveränderlichen Plan.
+2. `GraphEvaluator(plan)` speichert ausschließlich diesen Plan.
+3. `GraphRuntimeState(plan, overrides)` wird erzeugt.
+4. Dessen `ParameterSet` kopiert Defaultwerte und validiert benannte Overrides.
+5. Der Verfügbarkeitsbuffer wird mit einem ungültigen Eintrag pro Node erzeugt.
+6. `TimeSeriesRuntimeState(plan->stateLayout())` reserviert die typisierten Pools.
+7. Für jeden Layout-Eintrag entsteht ein `LagState`, `SMAState` oder `RollingStdState` mit eigenem Ringbuffer.
+8. Der Ergebnisbuffer wird mit typgerechten Nullwerten dimensioniert. Diese Werte sind noch nicht verfügbar.
+9. Der letzte Bar-Index ist leer, der Fehlerstatus ist false und das letzte emittierte Target ist leer.
+
+Auch SMA(1) und RollingStd(1, ddof=0) erhalten in dieser ersten Implementierung einen typisierten Zustand: Ihr Ergebnis ist ab der ersten verfügbaren Eingabe gültig, die Zeitfolgeprüfung gilt dennoch.
+
+Das geschieht vor dem ersten numerischen Schleifendurchlauf. Jeder Runtime-Zustand besitzt seine Buffer und Parameter selbst. Evaluator und Runtime halten den Plan am Leben; eine Runtime darf ausschließlich mit demselben kompilierten Planobjekt ausgewertet werden.
+
+Die Konfigurationswerte werden nicht pro Bar neu aufgelöst. Die Poolgrößen und Ringbufferkapazitäten bleiben unverändert.
+
+## 6. Phase 4: Pro Bar auswerten
+
+`BacktestEngine::run()` erzeugt seine eigene Account-, Order- und Logging-Infrastruktur. Den GraphRuntimeState erzeugt die Engine nicht: Sie kennt nur die StrategyPolicy. Am jeweiligen Close ruft sie auf:
+
+```cpp
+strategy.onBar(StrategyContext{market_data, bar});
+```
+
+Der `StrategyContext` ist eine kurzlebige Sicht auf die aktuellen und vorhergehenden Daten. Er besitzt weder die Marktdaten noch die Indikatorhistorien.
+
+### GraphStrategy → GraphEvaluator
+
+`GraphStrategy::onBar()` ruft genau einmal auf:
+
+```cpp
+evaluator.evaluate(context, runtime);
+```
+
+Der Evaluator:
+
+1. Markiert alle aktuellen Ergebnisse als unverfügbar.
+2. Prüft die Planidentität.
+3. Prüft, ob die Runtime nach einem früheren Fehler gesperrt ist.
+4. Prüft für zustandsbehaftete Pläne die unmittelbar aufeinanderfolgenden Bar-Indizes.
+5. Prüft Instrumentanzahl und -reihenfolge des Kontexts.
+6. Besucht jeden kompilierten Node genau einmal in topologischer Reihenfolge.
+7. Speichert nach erfolgreicher Berechnung Wert und Verfügbarkeit.
+8. Speichert nach vollständigem Erfolg den aktuellen Bar-Index.
+9. Liefert eine Sicht auf den Ergebnisbuffer.
+
+Die erste Auswertung darf an einem beliebigen Index beginnen; dort beginnt auch der Warm-up. Zustandslose Graphen behalten ihr bisheriges Verhalten. Zeitfolge bedeutet benachbarte Datenindizes, nicht zwingend aufeinanderfolgende Kalendertage.
+
+### Der direkte numerische Aufruf
+
+Ein `CompiledSMANode` bestimmt beispielsweise bereits den Overload und Pool:
+
+```cpp
+update(runtime.time_series.sma_states[node.state_index], input);
+```
+
+Intern wird `readObservation()` für den Eingang verwendet. Die Funktion liefert nullopt, wenn dieser unverfügbar ist, und liest dann keinen veralteten Zahlenwert. Gültige Integer-Eingaben werden nach double konvertiert. `writeObservation()` schreibt ausschließlich in DOUBLE-Ergebnisplätze und aktualisiert deren Verfügbarkeit; die Graph-Auswertung schreibt ihre optionalen ScalarValue-Ergebnisse und Flags direkt.
+
+Der bestehende Visitor ruft den passenden Kernel direkt auf. Eine kleine Fehlerkontext-Hilfsfunktion ergänzt bei Kernel-Exceptions die Node-ID; sie enthält keinen zweiten Operationsdispatch.
+
+Auch bei unverfügbarem Eingang wird eine Zeitreihenoperation aufgerufen. Lag kann dadurch einen gültigen alten Wert zurückgeben, obwohl der aktuelle Eingang fehlt.
+
+### Regeln für andere Nodes
+
+Arithmetik, Vergleich und boolesche Operationen benötigen verfügbare Eingaben. And/Or verwenden zunächst strikte Verfügbarkeitsweitergabe. Where benötigt die verfügbare Bedingung und den ausgewählten verfügbaren Zweig. Alle Nodes werden dennoch besucht, auch ungenutzte und in ungewählten Zweigen liegende Zeitreihenoperationen.
+
+Ein gültiger Wert 0 bleibt verfügbar. Ein unverfügbarer Bufferplatz darf einen alten Wert enthalten, den nachgelagerte Nodes wegen des Flags nicht lesen dürfen.
+
+## 7. Was die einzelnen update()-Funktionen tun
+
+### Lag
+
+`update(LagState&, input)` liest bei vollem Buffer den ältesten Eintrag, bevor es den aktuellen Eingang einfügt. Jeder Aufruf belegt genau einen Platz, auch mit nullopt. Die ersten p Aufrufe liefern keinen Wert.
+
+```text
+Input: 100, ungültig, 105, 103
+Lag 1:   –,      100,   –, 105
+```
+
+### SMA
+
+Beim Entfernen beziehungsweise Einfügen gültiger Beobachtungen werden Summe und Anzahl angepasst. Ungültige Beobachtungen bleiben als Plätze im Fenster erhalten und tragen nicht zur Summe bei. Nur ein voller Buffer mit ausschließlich gültigen Einträgen liefert einen Mittelwert.
+
+Ein fehlender Wert komprimiert die Zeit nicht und leert den Buffer nicht pauschal. Verfügbarkeit kehrt zurück, sobald er das Fenster verlassen hat.
+
+### Rolling Standard Deviation
+
+Der Kernel entfernt den ältesten gültigen Beitrag und fügt den neuen mit inkrementellen zentralen Momenten hinzu. Mittelwert und M2 werden relativ zu einem Ursprung geführt, damit große absolute Niveaus bei kleinen Schwankungen nicht unnötig Präzision verlieren. Die internen Aggregate verwenden long double; dessen Genauigkeit ist plattformabhängig.
+
+Bei vollem gültigem Fenster gilt:
+
+```text
+variance = M2 / (valid_count − ddof)
+standard_deviation = sqrt(variance)
+```
+
+Ein konstantes Fenster liefert gültige Standardabweichung 0. Kleine negative M2-Abweichungen werden bis zu `64 * epsilon(long double) * max(1, abs(previous_M2))` als Rundungsfehler auf 0 gesetzt. Wesentlich negative oder nicht endliche Aggregate lösen eine offsetbasierte Zwei-Pass-Neuberechnung aus dem Buffer aus.
+
+### Recovery und Kosten
+
+SMA und RollingStd rebasieren ihre Aggregate zusätzlich nach `max(window,4096)` Updates. Das kontrolliert langfristigen Drift ohne temporäre Buffer. Gewöhnliche Updates kosten O(1); Recovery/Rebase kostet O(window). Mit diesem Intervall bleibt die periodische Rebase-Arbeit amortisiert O(1). Falls Recovery keinen darstellbaren Zustand beziehungsweise Ergebniswert herstellen kann, wird weiterhin eine Exception geworfen.
+
+## 8. Phase 5: Output lesen und Orders erzeugen
+
+Nach erfolgreicher Auswertung prüft `GraphStrategy`:
+
+1. Eine unverfügbare Emissionsbedingung ergibt HOLD.
+2. Eine gültige falsche Bedingung ergibt weiterhin HOLD.
+3. Ein unverfügbarer benötigter Target-Wert unterdrückt das gesamte Signal.
+4. Gültige Ergebnisse werden nach double konvertiert und in Universumsreihenfolge in Gewichte oder absolute Mengen übernommen.
+5. EVERY_BAR und ON_CHANGE behalten ihre bisherige Bedeutung.
+6. Nur ein tatsächlich emittiertes Target aktualisiert den letzten Emissionszustand.
+
+Output-Lesen verändert keine Historie. Unverfügbarkeit führt nicht zur Liquidation; ein gültiges vollständiges Nulltarget bedeutet weiterhin FLATTEN.
+
+Die Engine übergibt ein Target an den vorhandenen OrderGenerator. Neue Orders werden mit der aktuellen Bar gestempelt und können frühestens am nächsten Open ausgeführt werden. Am letzten verfügbaren Close erzeugte Orders haben ohne weitere Bar keinen Ausführungspreis.
+
+## 9. Fehlervertrag: aktuelle Exceptions bleiben erhalten
+
+Warm-up und fehlende Beobachtungen sind unverfügbare Ergebnisse. Numerische Fehler bleiben davon getrennt:
+
+- Division durch null: domain_error.
+- Nicht endliche Marktdaten beziehungsweise direkte Kernel-Eingaben: domain_error.
+- Integerüberlauf, nicht endliche Rechenergebnisse oder gescheiterte Aggregate-Recovery: overflow_error.
+- Ungültige Konfiguration, Typen, Planzuordnung oder Zeitfolge: entsprechende Exceptions vor beziehungsweise während der Vorbereitung/Prüfung.
+
+Nach einer Exception sind alle Ergebnisflags ungültig. Bei zustandslosen Graphen bleibt die bisherige Wiederverwendung möglich. Hat die Auswertung eines zustandsbehafteten Graphen begonnen, wird die Runtime gesperrt: update() hat Historien möglicherweise bereits verändert. Fortsetzung oder Wiederholung desselben Schritts wird dann mit logic_error abgewiesen; ein neuer Lauf benötigt eine frische Runtime beziehungsweise GraphStrategy. Fehler in der vorgeschalteten Kontext- oder Zeitfolgeprüfung verändern keine Historie und sperren die Runtime nicht.
+
+Es gibt keine transaktionale Rücknahme historischer Updates. Das entspricht dem Engine-Vertrag, fehlgeschlagene Läufe zu verwerfen. Ein bisher emittiertes Target wird bei einer geworfenen Exception nicht verändert.
+
+Wichtig für spätere Z-Scores: Standardabweichung 0 ist gültig; eine direkte Division durch diesen Wert wirft weiterhin. Falls das Strategie-Signal stattdessen HOLD sein soll, muss der Graph vor der Division einen sicheren Ersatznenner mit Where wählen und die Ausgabe über `std > 0` sperren. Ein Where um eine bereits fehlerhafte Division verhindert deren eager-Auswertung nicht. Ein Regressionstest deckt beide Fälle ab.
+
+## 10. Lebensdauer und Wiederverwendung
+
+- Graphdefinition und Compiler werden nur zur Vorbereitung benötigt.
+- Ein kompilierter Plan kann viele unabhängige Läufe bedienen.
+- Jeder Lauf verwendet eine frische GraphStrategy oder eine eigene GraphRuntimeState-Instanz.
+- Alle Bars eines Laufs verwenden dieselben historischen Zustände.
+- Ein Ergebnis-Span verweist auf den Runtime-Buffer und wird beim nächsten Aufruf überschrieben.
+- Nach einem Lauf bleiben die Zustände im Strategieobjekt erhalten, bis dieses zerstört wird. Es gibt keine automatische Reset-API.
+- Die Engine erzeugt Account und Orders pro run() neu, setzt aber ein caller-owned Strategieobjekt nicht zurück.
+- `ParameterSet` und Historienspeicher werden nicht zwischen unabhängigen Runtime-Instanzen geteilt.
+- Für parallele Aufrufe werden getrennte Runtimes benötigt. Parallelitätsinfrastruktur und Benchmarks sind Teil späterer Tickets.
+
+## 11. Dateien und Verantwortlichkeiten
+
+| Pfad | Zuständigkeit |
+|---|---|
+| `src/strategy/graph/nodes.hpp` | Symbolischer TimeSeriesNode |
+| `src/strategy/graph/compiled_nodes.hpp` | Konkrete kompilierte Zeitreihen-Nodes |
+| `src/strategy/time_series/compilation.*` | Setup-Hilfsfunktionen, Config-Dispatch und Historienberechnung |
+| `src/strategy/time_series/time_series_config.hpp` | Fachliche Konfigurationen |
+| `src/strategy/time_series/ring_buffer.hpp` | Generischer fester Speicher |
+| `src/strategy/time_series/lag.*` | Lag-Zustand, Validierung und Kernel |
+| `src/strategy/time_series/sma.*` | SMA-Zustand, Validierung und Kernel |
+| `src/strategy/time_series/rolling_std.*` | Varianzzustand, Validierung und Kernel |
+| `src/strategy/time_series/time_series_state_layout.hpp` | Unveränderlicher Initialisierungsbauplan |
+| `src/strategy/time_series/time_series_runtime_state.*` | Instanziierung der typisierten Pools |
+| `src/strategy/runtime/observation.hpp` | Observation und numerische Lese-/Schreibfunktionen |
+| `src/strategy/graph/graph_runtime_state.*` | Planbindung, Parameter, Buffer, Verfügbarkeit und Laufstatus |
+| `src/strategy/graph/graph_evaluator.cpp` | Einziger Graph-Visitor und Fehlervertrag |
+| `src/strategy/graph_strategy.cpp` | Output- und Emissionslogik |
+
+## 12. Validierung und Grenzen
+
+Verifiziert für diese Erweiterung: 715 CTest-Prüfungen bestanden (714 GoogleTest-Fälle und der separate Allokationscheck). Die 44 neuen Ringbuffer-, Kernel-, Graph- und Integrationstests bestehen zusätzlich unter UndefinedBehaviorSanitizer. Die neuen öffentlichen Header wurden einzeln auf Kompilierbarkeit geprüft.
+
+Die neuen Tests prüfen Ringbuffer-Wraparound, Missing-Observations, numerische Referenzen, große Offsets, lange Reihen, Recovery, Compiler-Layouts, Historienüberlauf, Warm-up, Ausgabeunterdrückung, Wiederverwendung und Engine-Integration. Die bestehende native SMA-Strategie und ihr Graph-Gegenstück erzeugen dieselben Entscheidungen, Fills und Equity-Werte auf einem deterministischen Datensatz.
+
+Der separate CTest `TimeSeriesAllocationCheck` zählt operator-new-Allokationen während 10.000 erfolgreichen Auswertungen eines vorbereiteten Lag/SMA/RollingStd-Graphen. Er prüft den Evaluatorpfad einschließlich periodischer Rebase, nicht die gesamte Engine, Target-Vektoren oder Ergebnislogs. Dies ist ein Allokations-Regressionscheck, kein Durchsatzbenchmark.
+
+`HistoricalMarketData` verlangt weiterhin endliche, vollständige OHLCV-Daten. Missing-Observation-Tests verwenden direkte Observation-Kernels und durch Warm-up/Where entstehende unverfügbare Graphwerte. Fehlende Ausführungspreise, asynchrone Kalender und Datenprovider sind nicht implementiert.
+
+Der nächste fachliche Ausbau ist die native Expression-DSL (M), danach Python-Bindings (N). Die native Mean-Reversion-Referenz (O) kann vorher über die bestehende NodeId-API aufgebaut werden. Durchsatz- und Parallelitätsmessungen folgen unter P. EMA bleibt außerhalb dieses Epics.

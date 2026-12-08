@@ -10,7 +10,7 @@ This project provides a quantitative research engine built around explicit tradi
 
 Native C++ strategies use concept-based interfaces. A second strategy path is under development: declarative computational graphs that compile into an owning, read-only execution plan with validated types and resolved instrument indices.
 
-**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Rolling graph indicators, Python strategy definitions, and parallel batch execution are planned.
+**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Lag, incremental SMA, and rolling standard deviation are implemented. Python strategy definitions and parallel batch execution are planned.
 
 ---
 
@@ -58,11 +58,12 @@ Native C++ strategies use concept-based interfaces. A second strategy path is un
 - Stable, graph-local `NodeId` and `ParameterId` identifiers.
 - Constants and typed parameter definitions (`double`, `int64_t`, and `bool`).
 - Per-run parameter sets with named overrides, exact type validation, and index-based access.
-- OHLCV sources, arithmetic, comparisons, logical operations, and conditional expressions.
+- OHLCV sources, arithmetic, comparisons, logical operations, conditional expressions, and stateful Lag/SMA/RollingStd operations.
 - Output metadata for target weights or quantities, optional emission conditions, and emission modes.
 - Static type analysis, including numeric promotion and output validation.
 - Compilation into an owning `CompiledStrategyGraph` with instrument indices and targets arranged in universe order.
-- Per-bar evaluation with reusable result buffers, typed arithmetic, and explicit division-by-zero and overflow errors.
+- Per-bar evaluation with reusable result buffers, explicit availability, typed arithmetic, and preserved division-by-zero and overflow exceptions.
+- Typed per-run historical state pools, compiled warm-up estimates, and incremental rolling statistics.
 - `GraphStrategy` produces weight or quantity targets with optional emission conditions and `EVERY_BAR` / `ON_CHANGE` policies.
 
 The builder accepts dependencies only on existing nodes, so insertion order is already topological. `GraphStrategy` satisfies the same `StrategyPolicy` concept as native strategies; each independent run uses a fresh instance with its own parameter, evaluation, and emission state.
@@ -129,7 +130,23 @@ GraphRuntimeState runtime{compiled_graph}; // optional named overrides at constr
 const auto values = evaluator.evaluate(context, runtime);
 ```
 
-Here `compiled_graph` is a `std::shared_ptr<const CompiledStrategyGraph>`. Runtime and evaluator must use the same compiled plan object; a mismatch is rejected before evaluation. Both retain shared ownership of the plan. Different runtime instances may use the same const evaluator independently; concurrent calls must use different runtimes. The returned span refers to the supplied runtime's buffer and is overwritten on subsequent evaluations of that runtime. `GraphStrategy` owns one runtime per strategy instance, leaving the engine's strategy interface unchanged. Numerical errors continue to throw their existing exceptions; after an exception, buffer contents may be partially updated. Validity propagation and historical state are separate future steps.
+Here `compiled_graph` is a `std::shared_ptr<const CompiledStrategyGraph>`. Runtime and evaluator must use the same compiled plan object; a mismatch is rejected before evaluation. Both retain shared ownership of the plan. Different runtime instances may use the same const evaluator independently; concurrent calls must use different runtimes. The returned span refers to the supplied runtime's buffer and is overwritten on subsequent evaluations of that runtime. `GraphStrategy` owns one runtime per strategy instance, leaving the engine's strategy interface unchanged. Numerical errors continue to throw their existing exceptions. Warm-up and unavailable observations have separate validity flags and produce HOLD when required outputs are unavailable. A failed stateful evaluation invalidates results and requires a fresh runtime; stateless recovery remains supported.
+
+---
+
+## Stateful Time-Series Execution
+
+```cpp
+const auto previous = graph.lag(price, 1);
+const auto mean = graph.sma(price, 20);
+const auto volatility = graph.rollingStd(price, 20, 1); // sample std, ddof = 1
+```
+
+The builder creates generic symbolic `TimeSeriesNode` definitions. The existing compiler specializes them into direct `CompiledLagNode`, `CompiledSMANode`, and `CompiledRollingStdNode` alternatives, and records configuration in typed state layouts. Each runtime allocates its own historical buffers before evaluation. All initial time-series operations consume numeric values and produce `DOUBLE`; Lag periods must be positive.
+
+Every node is evaluated in topological order, including stateful nodes in unselected branches and while signal emission is suppressed. Missing observations occupy bar positions; rolling statistics require a complete valid window. `Where` requires only the selected branch to be available. Static history metadata never replaces runtime validity or skips warm-up evaluation.
+
+The first successful stateful evaluation establishes the start; subsequent bar indices must be consecutive. For a new run, construct a fresh strategy instance. Expected unavailability is separate from numerical errors, which retain their existing exceptions. The complete implementation roadmap, object lifetimes, function call sequence, numerical conventions and failure contract are documented in [TS-001.B–L: architecture and execution lifecycle](docs/architecture/stateful-time-series.md).
 
 ---
 
@@ -253,7 +270,8 @@ Tests use explicit expected values to check financial behaviour. Performance ben
 - [x] Graph construction, parameter definitions, type analysis, and compiled instrument mappings.
 - [x] Runtime parameter overrides and validation per backtest.
 - [x] Graph evaluation with independent execution buffers and explicit numerical-error semantics.
-- [ ] Rolling indicators and historical operations: SMA, EMA, standard deviation, and lag.
+- [x] Stateful Lag, SMA, and rolling standard deviation; explicit validity and compiled historical requirements.
+- [ ] EMA and further indicators.
 - [x] `GraphStrategy` integration with native/graph equivalence tests.
 - [ ] Common-subexpression deduplication and further compiler optimizations.
 - [ ] Declarative Python API through pybind11, with evaluation remaining in C++.
