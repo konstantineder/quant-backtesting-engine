@@ -1,33 +1,29 @@
 #pragma once
 
 #include "strategy/graph/compiled_strategy_graph.hpp"
-#include "strategy/graph/parameter_set.hpp"
+#include "strategy/graph/graph_runtime_state.hpp"
 #include "strategy/graph/scalar_value.hpp"
 #include "strategy/strategy_context.hpp"
 #include <memory>
 #include <span>
-#include <vector>
 
 class GraphEvaluator {
 public:
-    // Shares the immutable plan; parameters and result storage are run-local.
-    explicit GraphEvaluator(
-        std::shared_ptr<const CompiledStrategyGraph> graph,
-        std::span<const ParameterOverride> overrides = {}
-    );
+    // Shares only the immutable plan. All mutable data is supplied per call.
+    explicit GraphEvaluator(std::shared_ptr<const CompiledStrategyGraph> graph);
 
     [[nodiscard]]
     // Eagerly evaluates every node in dependency order. The returned view
-    // remains valid until destruction or buffer ownership changes, but its
+    // refers to runtime's buffer until destruction or ownership changes. Its
     // contents are overwritten by the next call (partially on failure).
     // Instrument order must match the plan. Not safe for concurrent calls
-    // on the same evaluator; independent evaluators can share one plan.
+    // on the same runtime; independent runtimes can share one evaluator.
+    // The runtime must originate from the exact same compiled plan object.
     std::span<const ScalarValue> evaluate(
-        const StrategyContext& context
-    );
+        const StrategyContext& context,
+        GraphRuntimeState& runtime
+    ) const;
 
 private:
     std::shared_ptr<const CompiledStrategyGraph> graph_;
-    ParameterSet parameters_;
-    std::vector<ScalarValue> values_;
 };

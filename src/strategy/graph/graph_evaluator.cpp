@@ -10,15 +10,6 @@
 
 namespace {
 
-const CompiledStrategyGraph& checkedGraph(
-    const std::shared_ptr<const CompiledStrategyGraph>& graph
-) {
-    if (!graph) {
-        throw std::invalid_argument("GraphEvaluator requires a compiled graph");
-    }
-    return *graph;
-}
-
 template<typename Exception>
 [[noreturn]] void nodeError(NodeId id, const char* reason) {
     throw Exception("Node " + std::to_string(id.value()) + ": " + reason);
@@ -93,14 +84,19 @@ double marketValue(const Bar& bar, MarketDataField field) {
 
 } // namespace
 
-GraphEvaluator::GraphEvaluator(
-    std::shared_ptr<const CompiledStrategyGraph> graph,
-    std::span<const ParameterOverride> overrides
-) : graph_(std::move(graph)),
-    parameters_(checkedGraph(graph_), overrides),
-    values_(graph_->nodes().size()) {}
+GraphEvaluator::GraphEvaluator(std::shared_ptr<const CompiledStrategyGraph> graph)
+    : graph_(std::move(graph)) {
+    if (!graph_) {
+        throw std::invalid_argument("GraphEvaluator requires a compiled graph");
+    }
+}
 
-std::span<const ScalarValue> GraphEvaluator::evaluate(const StrategyContext& context) {
+std::span<const ScalarValue> GraphEvaluator::evaluate(
+    const StrategyContext& context, GraphRuntimeState& runtime
+) const {
+    if (runtime.graph_.get() != graph_.get()) {
+        throw std::invalid_argument("GraphRuntimeState belongs to a different compiled graph");
+    }
     const auto ids = graph_->instrumentIds();
     if (context.numInstruments() != ids.size()) {
         throw std::invalid_argument("GraphEvaluator context instrument count does not match compiled universe");
@@ -115,12 +111,12 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(const StrategyContext& con
     const auto nodes = graph_->nodes();
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const NodeId id{i};
-        values_[i] = std::visit([&](const auto& value) -> ScalarValue {
+        runtime.values_[i] = std::visit([&](const auto& value) -> ScalarValue {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, ConstantNode>) {
                 return value.value;
             } else if constexpr (std::is_same_v<T, ParameterNode>) {
-                return parameters_.value(value.parameter);
+                return runtime.parameters_.value(value.parameter);
             } else if constexpr (std::is_same_v<T, CompiledMarketDataNode>) {
                 const auto result = marketValue(context.bar(value.instrument.value()), value.field);
                 if (!std::isfinite(result)) {
@@ -128,18 +124,18 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(const StrategyContext& con
                 }
                 return result;
             } else if constexpr (std::is_same_v<T, NotNode>) {
-                return !std::get<bool>(values_[value.input.value()]);
+                return !std::get<bool>(runtime.values_[value.input.value()]);
             } else if constexpr (std::is_same_v<T, WhereNode>) {
-                const auto selected = std::get<bool>(values_[value.condition.value()])
+                const auto selected = std::get<bool>(runtime.values_[value.condition.value()])
                     ? value.when_true : value.when_false;
-                const auto& result = values_[selected.value()];
+                const auto& result = runtime.values_[selected.value()];
                 if (graph_->types()[i] == ScalarType::DOUBLE) {
                     return number(result);
                 }
                 return result;
             } else {
-                const auto& left = values_[value.left.value()];
-                const auto& right = values_[value.right.value()];
+                const auto& left = runtime.values_[value.left.value()];
+                const auto& right = runtime.values_[value.right.value()];
                 if constexpr (std::is_same_v<T, AndNode>) {
                     return std::get<bool>(left) && std::get<bool>(right);
                 } else if constexpr (std::is_same_v<T, OrNode>) {
@@ -179,5 +175,5 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(const StrategyContext& con
             }
         }, nodes[i]);
     }
-    return std::span<const ScalarValue>(values_);
+    return runtime.values();
 }

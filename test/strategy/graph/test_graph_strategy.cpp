@@ -315,3 +315,30 @@ TEST(GraphStrategyTest, MatchesNativeTargetsFillsAndEquityUnderNextBarExecution)
         }
     }
 }
+
+TEST(GraphStrategyTest, FreshInstancesProduceIndependentRepeatedEngineRuns) {
+    const auto data = strategyData({100, 101, 102});
+    const auto registry = strategyRegistry();
+    const auto universe = InstrumentUniverse::fromInstrumentIds(data.instrumentIds(), registry);
+    StrategyGraph graph;
+    const auto parameter = graph.addParameter({"target", 0.5});
+    const auto target = graph.add(ParameterNode{parameter});
+    const auto zero = graph.add(ConstantNode{0.0});
+    const auto plan = strategyPlan(graph, TargetKind::WEIGHTS, EmissionMode::ON_CHANGE, target, zero);
+    const BacktestEngine engine{BacktestConfig{}};
+    GraphStrategy first{plan};
+    const auto original = engine.run(first, universe, data);
+    GraphStrategy fresh{plan};
+    const auto repeated = engine.run(fresh, universe, data);
+    ASSERT_FALSE(original.fills().empty());
+    ASSERT_EQ(original.fills().size(), repeated.fills().size());
+    ASSERT_EQ(original.numBars(), repeated.numBars());
+    for (std::size_t i = 0; i < original.numBars(); ++i) {
+        EXPECT_DOUBLE_EQ(original.equityCurve()[i], repeated.equityCurve()[i]);
+    }
+    for (std::size_t i = 0; i < original.fills().size(); ++i) {
+        EXPECT_EQ(original.fills()[i].barIndex(), repeated.fills()[i].barIndex());
+        EXPECT_DOUBLE_EQ(original.fills()[i].quantity(), repeated.fills()[i].quantity());
+        EXPECT_DOUBLE_EQ(original.fills()[i].price(), repeated.fills()[i].price());
+    }
+}

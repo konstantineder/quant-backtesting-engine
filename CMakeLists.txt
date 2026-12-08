@@ -33,6 +33,7 @@ add_library(trader STATIC
     src/strategy/graph/compiled_strategy_graph.cpp
     src/strategy/graph/parameter_set.cpp
     src/strategy/graph/graph_evaluator.cpp
+    src/strategy/graph/graph_runtime_state.cpp
     src/strategy/graph_strategy.cpp
     src/strategy/graph_strategy.cpp
 )
@@ -80,6 +81,7 @@ if(BUILD_TESTING)
         test/strategy/graph/test_compiled_strategy_graph.cpp
         test/strategy/graph/test_parameter_set.cpp
         test/strategy/graph/test_graph_evaluator.cpp
+        test/strategy/graph/test_graph_runtime_state.cpp
         test/strategy/graph/test_graph_strategy.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp

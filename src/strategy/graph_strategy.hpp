@@ -24,5 +24,6 @@ public:
 private:
     std::shared_ptr<const CompiledStrategyGraph> graph_;
     GraphEvaluator evaluator_;
+    GraphRuntimeState runtime_;
     std::optional<PortfolioTarget> previous_emitted_target_;
 };

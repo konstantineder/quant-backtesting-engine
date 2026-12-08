@@ -121,6 +121,16 @@ Compilation validates the graph and resolves instrument mappings once. On each b
 
 Compiled plans own their data and expose read-only access. They do not depend on the lifetime of the source graph, universe, or registry. Strategy instances can share these plans while keeping evaluation state and parameter values separate.
 
+`GraphEvaluator` retains only the immutable compiled plan. Evaluation receives an explicit `GraphRuntimeState`, which owns a `ParameterSet` and a reusable, typed result buffer:
+
+```cpp
+const GraphEvaluator evaluator{compiled_graph};
+GraphRuntimeState runtime{compiled_graph}; // optional named overrides at construction
+const auto values = evaluator.evaluate(context, runtime);
+```
+
+Here `compiled_graph` is a `std::shared_ptr<const CompiledStrategyGraph>`. Runtime and evaluator must use the same compiled plan object; a mismatch is rejected before evaluation. Both retain shared ownership of the plan. Different runtime instances may use the same const evaluator independently; concurrent calls must use different runtimes. The returned span refers to the supplied runtime's buffer and is overwritten on subsequent evaluations of that runtime. `GraphStrategy` owns one runtime per strategy instance, leaving the engine's strategy interface unchanged. Numerical errors continue to throw their existing exceptions; after an exception, buffer contents may be partially updated. Validity propagation and historical state are separate future steps.
+
 ---
 
 ## Installation & Quick Start
