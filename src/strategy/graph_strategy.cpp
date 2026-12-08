@@ -36,8 +36,12 @@ StrategyDecision GraphStrategy::onBar(const StrategyContext& context) {
     // must not change the last successfully emitted target.
     const auto values = evaluator_.evaluate(context, runtime_);
     const auto& output = graph_->output();
-    if (output.emit_when && !std::get<bool>(values[output.emit_when->value()])) {
+    if (output.emit_when &&
+        (!runtime_.isValid(*output.emit_when) || !std::get<bool>(values[output.emit_when->value()]))) {
         return std::nullopt;
+    }
+    for (const auto target : output.targets_by_instrument) {
+        if (!runtime_.isValid(target)) return std::nullopt;
     }
 
     std::vector<double> target_values;

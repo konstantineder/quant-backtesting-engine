@@ -34,6 +34,11 @@ add_library(trader STATIC
     src/strategy/graph/parameter_set.cpp
     src/strategy/graph/graph_evaluator.cpp
     src/strategy/graph/graph_runtime_state.cpp
+    src/strategy/time_series/lag.cpp
+    src/strategy/time_series/sma.cpp
+    src/strategy/time_series/rolling_std.cpp
+    src/strategy/time_series/time_series_runtime_state.cpp
+    src/strategy/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
     src/strategy/graph_strategy.cpp
 )

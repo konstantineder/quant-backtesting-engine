@@ -1,5 +1,7 @@
 #include "strategy/graph/graph_compiler.hpp"
 #include "strategy/graph/strategy_graph.hpp"
+#include "strategy/time_series/compilation.hpp"
+#include <algorithm>
 
 #include <stdexcept>
 #include <string>
@@ -37,8 +39,21 @@ CompiledStrategyGraph GraphCompiler::compile(
     }
     std::vector<CompiledNode> compiled_nodes;
     compiled_nodes.reserve(graph.size());
+    TimeSeriesStateLayout state_layout;
+    std::vector<std::size_t> history;
+    history.reserve(graph.size());
     for (const auto& node : graph.nodes()) {
         const NodeId id{compiled_nodes.size()};
+        const auto required = std::visit([&](const auto& value) -> std::size_t {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, ConstantNode> || std::is_same_v<T, ParameterNode> ||
+                          std::is_same_v<T, MarketDataNode>) return 0;
+            else if constexpr (std::is_same_v<T, TimeSeriesNode>) return timeSeriesHistory(value, history, id);
+            else if constexpr (std::is_same_v<T, NotNode>) return history[value.input.value()];
+            else if constexpr (std::is_same_v<T, WhereNode>) {
+                return std::max({history[value.condition.value()], history[value.when_true.value()], history[value.when_false.value()]});
+            } else return std::max(history[value.left.value()], history[value.right.value()]);
+        }, node);
         auto compiled_node = std::visit([&](const auto& value) -> CompiledNode {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, MarketDataNode>) {
@@ -49,11 +64,14 @@ CompiledStrategyGraph GraphCompiler::compile(
                         ": MarketDataNode instrument is not part of the universe: " +
                         value.instrument.str());
                 }
+            } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
+                return compileTimeSeries(value, state_layout);
             } else {
                 return value;
             }
         }, node);
         compiled_nodes.push_back(std::move(compiled_node));
+        history.push_back(required);
     }
 
     const auto& output = *graph.outputDefinition();
@@ -84,12 +102,15 @@ CompiledStrategyGraph GraphCompiler::compile(
         }
     }
 
+    std::size_t output_history = 0;
+    for (const auto node : compiled_output.targets_by_instrument) output_history = std::max(output_history, history[node.value()]);
+    if (compiled_output.emit_when) output_history = std::max(output_history, history[compiled_output.emit_when->value()]);
     return CompiledStrategyGraph{
         std::move(compiled_nodes),
         std::move(types),
         std::vector<ParameterDefinition>(graph.parameters().begin(), graph.parameters().end()),
         std::move(compiled_output),
-        universe.ids()
+        universe.ids(), std::move(state_layout), std::move(history), output_history
     };
 }
 
@@ -107,6 +128,8 @@ std::vector<ScalarType> GraphCompiler::analyzeTypes(const StrategyGraph& graph) 
                 return scalarTypeOf(graph.parameter(value.parameter).default_value);
             } else if constexpr (std::is_same_v<T, MarketDataNode>) {
                 return ScalarType::DOUBLE;
+            } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
+                return timeSeriesType(value, types, id);
             } else if constexpr (std::is_same_v<T, NotNode>) {
                 require(types[value.input.value()] == ScalarType::BOOL,
                         id, "NotNode requires a BOOL input");

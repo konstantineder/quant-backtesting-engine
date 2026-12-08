@@ -21,6 +21,9 @@ public:
     const CompiledGraphOutput& output() const noexcept;
     [[nodiscard]]
     std::span<const InstrumentId> instrumentIds() const noexcept;
+    [[nodiscard]] const TimeSeriesStateLayout& stateLayout() const noexcept;
+    [[nodiscard]] std::span<const std::size_t> requiredHistory() const noexcept;
+    [[nodiscard]] std::size_t outputRequiredHistory() const noexcept;
 
 private:
     friend class GraphCompiler;
@@ -30,7 +33,10 @@ private:
         std::vector<ScalarType> types,
         std::vector<ParameterDefinition> parameters,
         CompiledGraphOutput output,
-        std::vector<InstrumentId> instrument_ids
+        std::vector<InstrumentId> instrument_ids,
+        TimeSeriesStateLayout state_layout,
+        std::vector<std::size_t> required_history,
+        std::size_t output_required_history
     );
 
     std::vector<CompiledNode> nodes_;
@@ -38,4 +44,7 @@ private:
     std::vector<ParameterDefinition> parameters_;
     CompiledGraphOutput output_;
     std::vector<InstrumentId> instrument_ids_;
+    TimeSeriesStateLayout state_layout_;
+    std::vector<std::size_t> required_history_;
+    std::size_t output_required_history_;
 };

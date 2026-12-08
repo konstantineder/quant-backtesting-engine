@@ -1,10 +1,24 @@
 #include "strategy/graph/strategy_graph.hpp"
+#include "strategy/time_series/compilation.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+
+NodeId StrategyGraph::timeSeries(std::vector<NodeId> inputs, TimeSeriesConfig config) {
+    return add(TimeSeriesNode{std::move(inputs), std::move(config)});
+}
+NodeId StrategyGraph::lag(NodeId input, std::size_t periods) {
+    return timeSeries({input}, LagConfig{periods});
+}
+NodeId StrategyGraph::sma(NodeId input, std::size_t window) {
+    return timeSeries({input}, SMAConfig{window});
+}
+NodeId StrategyGraph::rollingStd(NodeId input, std::size_t window, std::size_t ddof) {
+    return timeSeries({input}, RollingStdConfig{window, ddof});
+}
 
 NodeId StrategyGraph::add(Node node) {
     const auto validate_dependency = [this](NodeId id) {
@@ -22,6 +36,9 @@ NodeId StrategyGraph::add(Node node) {
             }
         } else if constexpr (std::is_same_v<T, NotNode>) {
             validate_dependency(value.input);
+        } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
+            validateTimeSeriesDefinition(value);
+            for (const auto input : value.inputs) validate_dependency(input);
         } else if constexpr (std::is_same_v<T, WhereNode>) {
             validate_dependency(value.condition);
             validate_dependency(value.when_true);

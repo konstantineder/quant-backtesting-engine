@@ -18,6 +18,11 @@ public:
     [[nodiscard]]
     NodeId add(Node node);
 
+    [[nodiscard]] NodeId timeSeries(std::vector<NodeId> inputs, TimeSeriesConfig config);
+    [[nodiscard]] NodeId lag(NodeId input, std::size_t periods = 1);
+    [[nodiscard]] NodeId sma(NodeId input, std::size_t window);
+    [[nodiscard]] NodeId rollingStd(NodeId input, std::size_t window, std::size_t ddof = 0);
+
     // Replaces output metadata only after complete validation. Failure leaves
     // any prior definition intact. A graph under construction may omit it.
     void setOutputDefinition(GraphOutputDefinition definition);

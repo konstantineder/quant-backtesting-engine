@@ -3,6 +3,7 @@
 
 #include <stdexcept>
 #include <utility>
+#include <cmath>
 
 namespace {
 
@@ -18,7 +19,8 @@ const CompiledStrategyGraph& checkedGraph(const std::shared_ptr<const CompiledSt
 GraphRuntimeState::GraphRuntimeState(
     std::shared_ptr<const CompiledStrategyGraph> graph,
     std::span<const ParameterOverride> overrides
-) : graph_(std::move(graph)), parameters_(checkedGraph(graph_), overrides) {
+) : graph_(std::move(graph)), parameters_(checkedGraph(graph_), overrides),
+    validity_(graph_->nodes().size(), 0), time_series_(graph_->stateLayout()) {
     values_.reserve(graph_->nodes().size());
     for (const auto type : graph_->types()) {
         switch (type) {
@@ -35,4 +37,32 @@ const ParameterSet& GraphRuntimeState::parameters() const noexcept {
 
 std::span<const ScalarValue> GraphRuntimeState::values() const noexcept {
     return values_;
+}
+
+bool GraphRuntimeState::isValid(NodeId node) const {
+    if (node.value() >= validity_.size()) throw std::out_of_range("NodeId out of range");
+    return validity_[node.value()] != 0;
+}
+std::span<const std::uint8_t> GraphRuntimeState::validity() const noexcept { return validity_; }
+const TimeSeriesRuntimeState& GraphRuntimeState::timeSeries() const noexcept { return time_series_; }
+bool GraphRuntimeState::failed() const noexcept { return failed_; }
+
+Observation readObservation(NodeId node, const GraphRuntimeState& runtime) {
+    if (!runtime.isValid(node)) return std::nullopt;
+    const auto& value = runtime.values()[node.value()];
+    double result;
+    if (const auto* real = std::get_if<double>(&value)) result = *real;
+    else if (const auto* integer = std::get_if<std::int64_t>(&value)) result = static_cast<double>(*integer);
+    else throw std::invalid_argument("Observation input must be numeric");
+    if (!std::isfinite(result)) throw std::domain_error("Non-finite observation");
+    return result;
+}
+void writeObservation(NodeId node, Observation observation, GraphRuntimeState& runtime) {
+    (void)runtime.isValid(node); // checked bounds, including invalid results
+    if (runtime.graph_->types()[node.value()] != ScalarType::DOUBLE) {
+        throw std::invalid_argument("Observation output must have DOUBLE type");
+    }
+    if (observation && !std::isfinite(*observation)) throw std::domain_error("Non-finite observation");
+    if (observation) runtime.values_[node.value()] = *observation;
+    runtime.validity_[node.value()] = observation.has_value();
 }

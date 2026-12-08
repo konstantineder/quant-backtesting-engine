@@ -5,6 +5,8 @@
 #include "strategy/graph/scalar_value.hpp"
 #include "strategy/graph/parameter_id.hpp"
 #include <variant>
+#include <vector>
+#include "strategy/time_series/time_series_config.hpp"
 
 // Source node (no graph inputs)
 struct ConstantNode {
@@ -85,6 +87,11 @@ struct ParameterNode {
     ParameterId parameter;
 };
 
+struct TimeSeriesNode {
+    std::vector<NodeId> inputs;
+    TimeSeriesConfig config;
+};
+
 using Node = std::variant<
     ConstantNode,
     AddNode,
@@ -97,5 +104,6 @@ using Node = std::variant<
     NotNode,
     WhereNode,
     MarketDataNode,
-    ParameterNode
+    ParameterNode,
+    TimeSeriesNode
 >;
