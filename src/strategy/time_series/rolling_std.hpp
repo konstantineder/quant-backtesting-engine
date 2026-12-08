@@ -6,6 +6,8 @@
 struct RollingStdState {
     explicit RollingStdState(const RollingStdConfig& config);
     RingBuffer<Observation> buffer;
+    // mean is relative to origin, avoiding precision loss at large price levels.
+    long double origin = 0;
     long double mean = 0;
     long double m2 = 0;
     std::size_t valid_count = 0;

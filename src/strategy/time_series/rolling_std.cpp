@@ -24,11 +24,12 @@ void rebuild(RollingStdState& state) {
         differences += static_cast<long double>(*value) - origin;
         ++state.valid_count;
     }
-    state.mean = state.valid_count ? origin + differences / state.valid_count : 0;
+    state.origin = state.valid_count ? origin : 0;
+    state.mean = state.valid_count ? differences / state.valid_count : 0;
     state.m2 = 0;
     for (const auto value : state.buffer) {
         if (value) {
-            const long double delta = static_cast<long double>(*value) - state.mean;
+            const long double delta = (static_cast<long double>(*value) - state.origin) - state.mean;
             state.m2 += delta * delta;
         }
     }
@@ -39,11 +40,11 @@ Observation update(RollingStdState& state, Observation input) {
     const long double previous_m2 = state.m2;
     if (state.buffer.full()) {
         if (const auto old = state.buffer.oldest()) {
-            if (state.valid_count == 1) { state.valid_count = 0; state.mean = 0; state.m2 = 0; }
+            if (state.valid_count == 1) { state.valid_count = 0; state.origin = 0; state.mean = 0; state.m2 = 0; }
             else {
-                const long double delta = static_cast<long double>(*old) - state.mean;
+                const long double delta = (static_cast<long double>(*old) - state.origin) - state.mean;
                 const long double next_mean = state.mean - delta / (state.valid_count - 1);
-                state.m2 -= delta * (static_cast<long double>(*old) - next_mean);
+                state.m2 -= delta * ((static_cast<long double>(*old) - state.origin) - next_mean);
                 state.mean = next_mean;
                 --state.valid_count;
             }
@@ -51,10 +52,12 @@ Observation update(RollingStdState& state, Observation input) {
     }
     state.buffer.push(input);
     if (input) {
-        const long double delta = static_cast<long double>(*input) - state.mean;
+        if (!state.valid_count) state.origin = *input;
+        const long double centered = static_cast<long double>(*input) - state.origin;
+        const long double delta = centered - state.mean;
         ++state.valid_count;
         state.mean += delta / state.valid_count;
-        state.m2 += delta * (static_cast<long double>(*input) - state.mean);
+        state.m2 += delta * (centered - state.mean);
     }
     // Tolerance depends on the central moment, never on mean^2 (large offsets).
     const auto tolerance = 64 * std::numeric_limits<long double>::epsilon() *
