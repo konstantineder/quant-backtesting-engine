@@ -12,7 +12,7 @@ import yfinance as yf
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tickers", nargs="+", default=["MSFT", "AAPL", "SPY"])
-    parser.add_argument("--start", default="2020-01-01")
+    parser.add_argument("--start", default="2016-01-01")
     parser.add_argument("--end", default="2026-01-01", help="Exclusive end date")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent / "data")
     args = parser.parse_args()
@@ -36,8 +36,13 @@ def main():
         if not frame.index.is_monotonic_increasing or frame.index.has_duplicates:
             raise ValueError("Dates must be strictly increasing")
         first, last = frame.index[0].date(), frame.index[-1].date()
-        if (last - first).days < 5 * 365 or len(frame) < 1200:
-            raise ValueError(f"{ticker}: less than five years of daily trading observations")
+        # Ten full requested calendar years; allow the endpoint trading-day
+        # gaps around New Year without requiring observations on holidays.
+        start, end = dt.date.fromisoformat(args.start), dt.date.fromisoformat(args.end)
+        if ((end - start).days < 10 * 365 or (last - first).days < 10 * 365 - 7
+                or len(frame) < 2400 or first > start + dt.timedelta(days=7)
+                or last < end - dt.timedelta(days=7)):
+            raise ValueError(f"{ticker}: less than ten calendar years of daily trading observations")
         frame.index = frame.index.strftime("%Y-%m-%d")
         frame.index.name = "Date"
         path = args.output / f"{ticker}.csv"

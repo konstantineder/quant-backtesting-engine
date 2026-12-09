@@ -18,13 +18,7 @@ struct CompiledStrategy {
     std::shared_ptr<const CompiledStrategyGraph> plan;
 };
 
-struct RunResult {
-    BacktestResult result;
-    std::vector<std::vector<double>> positions;
-    std::vector<double> cash;
-    std::vector<double> realized_pnl;
-    std::vector<double> unrealized_pnl;
-};
+
 
 ScalarValue scalar(const py::handle& value);
 std::vector<ParameterOverride> overrides(const py::dict& values);
@@ -34,5 +28,6 @@ std::shared_ptr<const CompiledStrategyGraph> compile(
 Date parseDate(const std::string& value);
 std::string formatDate(Date value);
 void bindStrategy(py::module_& module);
+void bindResults(py::module_& module);
 void bindExecution(py::module_& module);
 } // namespace python_api

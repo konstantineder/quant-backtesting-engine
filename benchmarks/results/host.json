@@ -1,5 +1,5 @@
 {
-  "recorded_utc": "2026-12-09T07:08:10.063839+00:00",
+  "recorded_utc": "2026-12-09T07:57:27.012692+00:00",
   "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "machine": "arm64",
   "processor": "arm",
@@ -10,5 +10,5 @@
     "/Users/konstantineder/Documents/projects/quant-backtesting-engine/benchmarks/results",
     "100"
   ],
-  "dataset_manifest_sha256": "e6a41660b1ff9a3c1cfe78672b78bb9a91ad55ea2989348f433bdf330642225b"
+  "dataset_manifest_sha256": "1848271a4edd1cda01ff1dec1d898f9288104b60c96b8529312e9a8db441f557"
 }

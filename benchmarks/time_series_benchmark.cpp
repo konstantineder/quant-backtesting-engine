@@ -80,8 +80,8 @@ Series read(const std::filesystem::path& path) {
         }
         result.bars.push_back({values[0], values[1], values[2], values[3], values[4]});
     }
-    if (result.dates.size() < 1200 || result.dates.back() - result.dates.front() < std::chrono::days{5 * 365})
-        throw std::invalid_argument("Benchmark requires at least five years of daily observations");
+    if (result.dates.size() < 2400 || result.dates.back() - result.dates.front() < std::chrono::days{10 * 365 - 7})
+        throw std::invalid_argument("Benchmark requires ten calendar years of daily observations");
     return result;
 }
 HistoricalMarketData data(const std::vector<Series>& sources, const std::vector<std::string>& ids) {

@@ -25,7 +25,7 @@ Diese Dokumentation beschreibt die implementierte native Architektur. TS-001.A w
 | N.3 | Ja | Output-Definition, Kompilierung, Daten, Signale und native Ausführung mit GIL-Freigabe |
 | O.1 | Ja | Eigenständige native MeanReversionStrategy ohne Graph/DSL, analog zur nativen SMA-Strategie |
 | O.2 | Ja | In Python ausgeführte Vergleiche nativer Mean-Reversion-/SMA-Policies mit Python-Graphen auf synthetischen und echten Yahoo-Daten |
-| P.1 | Ja | Gemessene Kernel-, Graph-, Initialisierungs-, Speicher- und Backtest-Benchmarks mit Yahoo-Daten 2020–2025 |
+| P.1 | Ja | Gemessene Kernel-, Graph-, Initialisierungs-, Speicher- und Backtest-Benchmarks mit Yahoo-Daten 2016–2025 |
 | P.2 | Offen | Gleichzeitige unabhängige Runtimes und Parallelitätsmessungen |
 
 EMA, dynamische Fenstergrößen, generische Kernel-Registries und Compileroptimierungen gehören nicht zu B–L.
@@ -311,7 +311,7 @@ Der separate CTest `TimeSeriesAllocationCheck` zählt operator-new-Allokationen 
 
 `HistoricalMarketData` verlangt weiterhin endliche, vollständige OHLCV-Daten. Missing-Observation-Tests verwenden direkte Observation-Kernels und durch Warm-up/Where entstehende unverfügbare Graphwerte. Fehlende Ausführungspreise, asynchrone Kalender und Datenprovider sind nicht implementiert.
 
-Die native/Python-DSL, Ausführungsschnittstelle und Mean-Reversion-Referenzen sind implementiert. P.1 liefert gemessene Release-Benchmarks auf sechs Jahren täglicher Yahoo-Finance-Daten. Als Nächstes bleibt P.2 für gleichzeitige Runtime-Auswertung und Parallelitätsmessungen. EMA bleibt außerhalb dieses Epics.
+Die native/Python-DSL, Ausführungsschnittstelle und Mean-Reversion-Referenzen sind implementiert. P.1 liefert gemessene Release-Benchmarks auf zehn Kalenderjahren täglicher Yahoo-Finance-Daten. Als Nächstes bleibt P.2 für gleichzeitige Runtime-Auswertung und Parallelitätsmessungen. EMA bleibt außerhalb dieses Epics.
 
 
 ## TS-001.M.1: Native Expression-DSL
@@ -340,7 +340,7 @@ Neun zusätzliche Tests prüfen Configs und Defaults, spezialisierte Kompilierun
 
 ## TS-001.N bis P.1: Ergänzende Dokumentation
 
-[Python-API und Mean-Reversion](#native-strategien-und-python-vergleich) dokumentiert den optionalen Build, Bindings, Ownership, Datenkonvertierung, GIL-Freigabe, Laufzeit-Lebenszyklen, Ausgabehistorien und unabhängige Referenzen. [Benchmark-Runner](../../benchmarks/run.py) beschreibt den Yahoo-Download, das eingefrorene tägliche Datenmaterial, Prüfsummen, Messgrößen und Grenzen. Die [auf diesem Rechner gemessenen Ergebnisse](../../benchmarks/results/report.md) enthalten Durchsatz, Speichergrößen und Allokationszähler. Der Snapshot umfasst MSFT, AAPL und SPY vom 02.01.2020 bis 31.12.2025 mit jeweils 1.508 Beobachtungen.
+[Python-API und Mean-Reversion](#native-strategien-und-python-vergleich) dokumentiert den optionalen Build, Bindings, Ownership, Datenkonvertierung, GIL-Freigabe, Laufzeit-Lebenszyklen, Ausgabehistorien und unabhängige Referenzen. [Benchmark-Runner](../../benchmarks/run.py) beschreibt den Yahoo-Download, das eingefrorene tägliche Datenmaterial, Prüfsummen, Messgrößen und Grenzen. Die [auf diesem Rechner gemessenen Ergebnisse](../../benchmarks/results/report.md) enthalten Durchsatz, Speichergrößen und Allokationszähler. Der Snapshot umfasst MSFT, AAPL und SPY vom 04.01.2016 bis 31.12.2025 mit jeweils 2.514 Beobachtungen.
 
 Der unabhängige numerische Referenzvergleich hat die RollingStd-Recovery für Übergänge von variablen auf konstante oder sehr kleine Varianz erweitert: Bei auslöschungsbedingt nahezu null werdendem Moment wird einmal neu gerechnet. Echte kleine Varianz bleibt erhalten, und bereits konstante Fenster behalten gewöhnliche O(1)-Updates. Exceptions und Gültigkeitsregeln bleiben unverändert. P.2 ist ausdrücklich noch offen.
 
@@ -361,9 +361,9 @@ result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
 fresh = native.fresh_instance()
 ```
 
-Instrumentindizes beziehen sich auf die Datenspalten. Konfigurationseigenschaften sind nur lesbar. Jeder Python-Aufruf von `signals` und `run` erzeugt über `freshInstance()` eine neue native Instanz. Native Policies und GraphStrategy verwenden dieselbe BacktestEngine und gemeinsame Ausführungs-/Replay-Helper; beide geben den GIL während nativer Arbeit frei. Die native Strategie wird dabei nicht in einen Graphen übersetzt.
+Instrumentindizes beziehen sich auf die Datenspalten. Konfigurationseigenschaften sind nur lesbar. Jeder Python-Aufruf von `signals` und `run` erzeugt über `freshInstance()` eine neue native Instanz. Native Policies und GraphStrategy verwenden dieselbe BacktestEngine und einen gemeinsamen dünnen Aufruf-Helper für die native Engine; beide geben den GIL während nativer Arbeit frei. Die native Strategie wird dabei nicht in einen Graphen übersetzt.
 
-Die Python-Gegenstücke liegen in `examples/mean_reversion.py` und `examples/sma_crossover.py`. Die Gegenüberstellung liegt in `test/python/test_api.py` und `examples/compare_strategies.py`, nicht in einem C++-Mean-Reversion-Vergleichstest. Die frühere C++-Graph-Referenz und ihre Vergleichstests sind entfernt. Eine unabhängige reine Python-Referenz berechnet zusätzlich Statistik, Signale, Next-Bar-Fills, Kosten und Accounting. Die Checks vergleichen Signale, Fills, Cash, Positionen, Equity, realisierte/unrealisierte PnL und Metriken. Sie prüfen ebenfalls wiederholte Läufe, Indexierung und HOLD bei konstantem Fenster trotz bestehender Position.
+Die Python-Gegenstücke liegen in `examples/mean_reversion.py` und `examples/sma_crossover.py`. Die Gegenüberstellung liegt in `test/python/test_api.py` und `examples/compare_strategies.py`, nicht in einem C++-Mean-Reversion-Vergleichstest. Die frühere C++-Graph-Referenz und ihre Vergleichstests sind entfernt. Eine unabhängige reine Python-Referenz berechnet zusätzlich Statistik, Signale, Next-Bar-Fills, Kosten und Accounting. Die Checks vergleichen Signale und alle gespeicherten BacktestResult-Daten: Daten/Equity, ExecutionLog, finale AccountValuation, Rejections, AccountEventLog, PortfolioRisk-Historie, TradingActivity-Historie und PerformanceMetrics. Sie prüfen ebenfalls wiederholte Läufe, Indexierung und HOLD bei konstantem Fenster trotz bestehender Position.
 
 Native Strategien berechnen ihre Indikatoren als unabhängige historische Fensterberechnung; Graphen verwenden inkrementelle Zeitreihen-Kernels. Auf den geprüften synthetischen und Yahoo-Datensätzen sind die beobachtbaren Ergebnisse exakt gleich. Bitweise Gleichheit aller Zwischenwerte an beliebigen Gleitkomma-Schwellengrenzen wird nicht vorausgesetzt.
 
@@ -381,4 +381,29 @@ PYTHONPATH=build-python/python .venv-qbe/bin/python examples/compare_strategies.
   --csv benchmarks/data/MSFT.csv --instrument MSFT
 ```
 
-Der ausführbare Python-Vergleich prüft beide Strategiearten auf den eingefrorenen MSFT-Tagesdaten von 2020–2025. Seine Zusammenfassung liegt in [strategy_comparison.json](../../benchmarks/results/strategy_comparison.json). Das C++-Backtest-Benchmark misst weiterhin GraphStrategy; dessen Mean-Reversion-Graph wird lokal über die nativen symbolischen Nodes aufgebaut und repräsentiert nicht die eigenständige native Strategie. P.2 bleibt offen.
+Der ausführbare Python-Vergleich prüft beide Strategiearten auf den eingefrorenen MSFT-Tagesdaten von 2016–2025. Seine Zusammenfassung liegt in [strategy_comparison.json](../../benchmarks/results/strategy_comparison.json). Das C++-Backtest-Benchmark misst weiterhin GraphStrategy; dessen Mean-Reversion-Graph wird lokal über die nativen symbolischen Nodes aufgebaut und repräsentiert nicht die eigenständige native Strategie. P.2 bleibt offen.
+
+
+### Direkte Bindings für BacktestResult
+
+Die Python-`BacktestResult`-Klasse bindet direkt den gleichnamigen nativen C++-Typ. Der Binding-Aufruf konfiguriert die bestehende BacktestEngine und ExecutionModel und gibt unmittelbar `engine.run(...)` zurück. Es gibt keinen `RunResult`-Wrapper, keinen zweiten Account und keine Wiederholung von Settlement oder Bewertung in der Binding-Schicht. Die native Engine und die native Ergebnisstruktur bleiben unverändert.
+
+Alle neun gespeicherten Ergebniskomponenten sind nur lesbar exponiert:
+
+| Native Komponente | Python-Property |
+|---|---|
+| dates_ | dates |
+| equity_curve_ | equity_curve |
+| execution_log_ | execution_log (zusätzlich fills) |
+| final_valuation_ | final_valuation |
+| rejections_ | rejections |
+| account_event_log_ | account_event_log |
+| risk_history_ | risk_history |
+| trading_activity_history_ | trading_activity_history |
+| metrics_ | metrics |
+
+Die enthaltenen Typen ExecutionLog, Fill, AccountValuation, OrderRejection, AccountEventLog, AccountEvent, PortfolioRisk, TradingActivitySnapshot und PerformanceMetrics sind mit sämtlichen gespeicherten Feldern gebunden, einschließlich AccountValuation.account_event_pnl und optionaler Risiko-/Turnover-Werte. Die zugehörigen Event-, Rejection- und OrderSide-Enums sind ebenfalls verfügbar.
+
+Native Spans werden erst beim Zugriff auf eine Property in Python-Listen umgewandelt; dabei werden gespeicherte Werte kopiert, keine Kennzahlen neu berechnet. Referenzen auf enthaltene Logs, Bewertung und Metriken behalten über `reference_internal` ihr natives Ergebnisobjekt am Leben. Die nachträglich rekonstruierten Properties `position_history`, `cash_history`, `realized_pnl_history` und `unrealized_pnl_history` entfallen, da diese nicht in der nativen Ergebnisstruktur gespeichert werden.
+
+`examples/compare_strategies.py::assert_results_equal` vergleicht direkt alle Ergebniskomponenten und ihre Felder. Die unabhängige Python-Testreferenz prüft zusätzlich die gespeicherte Equity-Kurve, Fills und finale Bewertungswerte. Binding-Tests prüfen native Logzugriffe, Rejection-Gründe, Risiko-/Trading-Activity-Historien, optionale Werte, Schreibschutz und die Lebensdauer verschachtelter Ergebnisobjekte.

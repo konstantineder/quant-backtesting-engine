@@ -4,7 +4,7 @@
   "batch": 100,
   "samples": 7,
   "warmup_samples": 1,
-  "bars_per_series": 1508,
+  "bars_per_series": 2514,
   "sizeof_compiled_node": 40,
   "sizeof_observation": 16,
   "example_plan_nodes": 36,

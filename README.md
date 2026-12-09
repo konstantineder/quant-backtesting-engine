@@ -10,7 +10,7 @@ This project provides a quantitative research engine built around explicit tradi
 
 Native C++ strategies use concept-based interfaces. Declarative computational graphs provide a second strategy path, compiling into an owning, read-only execution plan with validated types and resolved instrument indices. Graphs can be defined through native C++ expressions or the optional Python API.
 
-**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Lag, incremental SMA, and rolling standard deviation are implemented. Native and Python expression DSLs, Python-driven execution, and standalone native mean-reversion/SMA strategies with comparisons against Python-built graphs are implemented. Offline benchmarks use six years of Yahoo Finance daily data. Parallel batch execution remains planned.
+**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Lag, incremental SMA, and rolling standard deviation are implemented. Native and Python expression DSLs, Python-driven execution, and standalone native mean-reversion/SMA strategies with comparisons against Python-built graphs are implemented. Offline benchmarks use ten years of Yahoo Finance daily data. Parallel batch execution remains planned.
 
 ---
 
@@ -219,11 +219,11 @@ native_result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
 sma_result = sma.run(data)
 ```
 
-Comparisons against independently built Python graphs run in Python, in `test/python/test_api.py` and the executable `examples/compare_strategies.py`. Each native `signals`/`run` call reconstructs a fresh instance, and native work releases the GIL.
+Comparisons against independently built Python graphs run in Python, in `test/python/test_api.py` and the executable `examples/compare_strategies.py`. Each native `signals`/`run` call reconstructs a fresh instance, and native work releases the GIL. The run returns the native `BacktestResult` directly: equity, execution/account-event logs, rejections, final valuation, risk/activity histories and metrics are exposed read-only. The binding performs no accounting replay.
 
 Build instructions, data shapes, execution scope, GIL handling and the protected mean-reversion reference are documented in [Python API and mean reversion](docs/architecture/stateful-time-series.md#native-strategien-und-python-vergleich). Type stubs are shipped with the module. The default C++ build remains independent of Python.
 
-[TS-001.P.1 benchmark runner](benchmarks/run.py) use real Yahoo Finance OHLCV for MSFT, AAPL and SPY, with 1,508 daily bars each from 2020-01-02 through 2025-12-31. The frozen CSVs and SHA-256 manifest support offline reproduction. [Actual measured results](benchmarks/results/report.md) cover kernels, rebuilds, graph/nested/multi-instrument evaluation, runtime initialization, compilation and full native backtests. Parallel scaling remains outside P.1.
+[TS-001.P.1 benchmark runner](benchmarks/run.py) use real Yahoo Finance OHLCV for MSFT, AAPL and SPY, with 2,514 daily bars each from 2016-01-04 through 2025-12-31. The frozen CSVs and SHA-256 manifest support offline reproduction. [Actual measured results](benchmarks/results/report.md) cover kernels, rebuilds, graph/nested/multi-instrument evaluation, runtime initialization, compilation and full native backtests. Parallel scaling remains outside P.1.
 
 ---
 
@@ -356,6 +356,6 @@ Tests use explicit expected values to check financial behaviour. Performance ben
 - [x] Declarative Python API through pybind11, with evaluation remaining in C++.
 - [x] Standalone native mean reversion and SMA exposed in Python; graph equivalence and accounting comparisons run in Python.
 - [ ] Parallel batch execution with shared immutable plans and worker-local state.
-- [x] Throughput and memory benchmarks on frozen Yahoo Finance daily data (2020–2025).
+- [x] Throughput and memory benchmarks on frozen Yahoo Finance daily data (2016–2025).
 - [ ] Concurrent-runtime tests and parallel-scaling benchmarks (TS-001.P.2).
 

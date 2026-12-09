@@ -28,8 +28,9 @@ def main():
             rows = list(csv.DictReader(stream))
         if len(rows) != dataset["rows"] or rows[0]["Date"] != dataset["first"] or rows[-1]["Date"] != dataset["last"]:
             raise ValueError("Manifest and CSV range disagree")
-        if (dt.date.fromisoformat(rows[-1]["Date"]) - dt.date.fromisoformat(rows[0]["Date"])).days < 1825:
-            raise ValueError("Snapshot is shorter than five years")
+        if (len(rows) < 2400 or (dt.date.fromisoformat(rows[-1]["Date"]) -
+                               dt.date.fromisoformat(rows[0]["Date"])).days < 10 * 365 - 7):
+            raise ValueError("Snapshot does not cover ten calendar years")
     args.output.mkdir(parents=True, exist_ok=True)
     command = [str(args.executable.resolve()), str(args.data.resolve()), str(args.output.resolve()), str(args.batch)]
     subprocess.run(command, check=True)
@@ -68,7 +69,7 @@ def main():
     ordinary = [r for r in rows if r["workload"].endswith("ordinary") or r["workload"].startswith("graph")]
     if any(float(row["cpp_new_calls_per_op"]) != 0 for row in ordinary):
         raise ValueError("Ordinary kernel/graph evaluation unexpectedly allocated")
-    report += ["", "The ordinary samples contain 1,508 updates per independently prepared state and remain below the periodic rebuild interval.",
+    report += ["", f"The ordinary samples contain {native['bars_per_series']:,} updates per independently prepared state and remain below the periodic rebuild interval.",
                "Forced-rebuild samples deliberately trigger a rebuild on every observation, exposing its O(window) cost separately.",
                "Allocation instrumentation counts C++ new/new[] and aligned new; it does not count C malloc/Eigen allocations.", "",
                f"CompiledNode: {native['sizeof_compiled_node']} bytes; Observation: {native['sizeof_observation']} bytes.",

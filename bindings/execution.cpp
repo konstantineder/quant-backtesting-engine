@@ -1,6 +1,4 @@
 #include "api.hpp"
-#include "account/account.hpp"
-#include "analytics/account_valuator.hpp"
 #include "backtesting/backtest_engine.hpp"
 #include "execution/commission/proportional_commission.hpp"
 #include "execution/slippage/fixed_bps_slippage.hpp"
@@ -63,7 +61,7 @@ std::vector<std::string> idsFor(const CompiledStrategy& strategy) {
 }
 
 template<StrategyPolicy S>
-RunResult run(S& instance, const InstrumentUniverse& universe, const HistoricalMarketData& data,
+BacktestResult run(S& instance, const InstrumentUniverse& universe, const HistoricalMarketData& data,
               double initial_cash, double bars_per_year, double commission_bps, double slippage_bps,
               TradingConstraintMode mode) {
     BacktestConfig config;
@@ -72,29 +70,7 @@ RunResult run(S& instance, const InstrumentUniverse& universe, const HistoricalM
     config.trading_constraint_mode = mode;
     const BacktestEngine engine{config};
     const ExecutionModel execution{FixedBpsSlippage{slippage_bps}, ProportionalCommission{commission_bps}};
-    RunResult output;
-    output.result = engine.run(instance, universe, data, execution);
-    // Replay the engine's immutable fill log for inspectable per-bar accounting.
-    // No Python callback is involved and this does not change engine execution.
-    auto account = Account::forUniverse(initial_cash, universe);
-    const AccountValuator valuator;
-    std::vector<double> prices(universe.size());
-    std::size_t fill = 0;
-    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
-        while (fill < output.result.fills().size() && output.result.fills()[fill].barIndex() == bar)
-            account.applyFill(output.result.fills()[fill++]);
-        std::vector<double> positions;
-        for (std::size_t slot = 0; slot < universe.size(); ++slot) {
-            prices[slot] = data.close(bar, slot);
-            positions.push_back(account.position(InstrumentIndex{slot}).quantity());
-        }
-        const auto valuation = valuator.evaluateWithPrices(account, prices);
-        output.positions.push_back(std::move(positions));
-        output.cash.push_back(valuation.cash);
-        output.realized_pnl.push_back(valuation.realized_pnl);
-        output.unrealized_pnl.push_back(valuation.unrealized_pnl);
-    }
-    return output;
+    return engine.run(instance, universe, data, execution);
 }
 template<StrategyPolicy S>
 std::vector<std::optional<std::vector<double>>> signals(S& strategy, const HistoricalMarketData& data) {
@@ -128,7 +104,7 @@ py::class_<S> bindNativeStrategy(py::module_& module, const char* name) {
         .def("run", [](const S& configuration, const HistoricalMarketData& data,
                        double cash, double bars_per_year, double commission,
                        double slippage, TradingConstraintMode mode) {
-            RunResult result;
+            BacktestResult result;
             {
                 py::gil_scoped_release release;
                 const auto registry = registryFor(data.instrumentIds());
@@ -160,50 +136,6 @@ void bindExecution(py::module_& module) {
             py::arg("low"), py::arg("close"), py::arg("volume"))
         .def_property_readonly("num_bars", &HistoricalMarketData::numDates)
         .def_property_readonly("instruments", &HistoricalMarketData::instrumentIds);
-    py::class_<Fill>(module, "Fill")
-        .def_property_readonly("order_id", [](const Fill& fill) { return fill.orderId().value(); })
-        .def_property_readonly("instrument", [](const Fill& fill) { return fill.instrument().value(); })
-        .def_property_readonly("quantity", &Fill::quantity)
-        .def_property_readonly("price", &Fill::price)
-        .def_property_readonly("fee", &Fill::fee)
-        .def_property_readonly("bar_index", &Fill::barIndex)
-        .def_property_readonly("date", [](const Fill& fill) { return formatDate(fill.date()); });
-    py::class_<PerformanceMetrics>(module, "PerformanceMetrics")
-        .def_readonly("total_return", &PerformanceMetrics::total_return)
-        .def_readonly("max_drawdown", &PerformanceMetrics::max_drawdown)
-        .def_readonly("volatility", &PerformanceMetrics::volatility)
-        .def_readonly("sharpe_ratio", &PerformanceMetrics::sharpe_ratio)
-        .def_readonly("num_bars", &PerformanceMetrics::num_bars);
-    py::class_<AccountValuation>(module, "AccountValuation")
-        .def_readonly("cash", &AccountValuation::cash)
-        .def_readonly("equity", &AccountValuation::equity)
-        .def_readonly("position_market_value", &AccountValuation::position_market_value)
-        .def_readonly("realized_pnl", &AccountValuation::realized_pnl)
-        .def_readonly("unrealized_pnl", &AccountValuation::unrealized_pnl)
-        .def_readonly("total_fees", &AccountValuation::total_fees)
-        .def_readonly("net_pnl", &AccountValuation::net_pnl)
-        .def_readonly("long_market_value", &AccountValuation::long_market_value)
-        .def_readonly("short_market_value", &AccountValuation::short_market_value);
-    py::class_<RunResult>(module, "BacktestResult")
-        .def_property_readonly("dates", [](const RunResult& result) {
-            std::vector<std::string> dates;
-            for (const auto date : result.result.dates()) dates.push_back(formatDate(date));
-            return dates;
-        })
-        .def_property_readonly("equity_curve", [](const RunResult& r) {
-            return std::vector<double>(r.result.equityCurve().begin(), r.result.equityCurve().end());
-        })
-        .def_property_readonly("fills", [](const RunResult& r) {
-            return std::vector<Fill>(r.result.fills().begin(), r.result.fills().end());
-        })
-        .def_property_readonly("num_rejections", [](const RunResult& r) { return r.result.rejections().size(); })
-        .def_property_readonly("final_valuation", [](const RunResult& r) { return r.result.finalValuation(); })
-        .def_property_readonly("metrics", [](const RunResult& r) { return r.result.metrics(); })
-        .def_readonly("position_history", &RunResult::positions)
-        .def_readonly("cash_history", &RunResult::cash)
-        .def_readonly("realized_pnl_history", &RunResult::realized_pnl)
-        .def_readonly("unrealized_pnl_history", &RunResult::unrealized_pnl);
-
     bindNativeStrategy<MeanReversionStrategy>(module, "MeanReversionStrategy")
         .def(py::init<std::size_t, std::size_t, double, double>(),
              py::arg("instrument_index") = 0, py::arg("window") = 20,
@@ -251,7 +183,7 @@ void bindExecution(py::module_& module) {
                        const py::dict& values, double cash, double bars_per_year,
                        double commission, double slippage, TradingConstraintMode mode) {
             const auto parameters = overrides(values);
-            RunResult result;
+            BacktestResult result;
             {
                 py::gil_scoped_release release;
                 const auto ids = idsFor(strategy);

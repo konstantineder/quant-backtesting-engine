@@ -116,7 +116,7 @@ def main():
     lines += ["", "Ein Verhältnis Nativ/Graph über 1 bedeutet einen schnelleren Graph-Pfad.", "",
               "`construct`: nativer Konfigurationskonstruktor beziehungsweise Python-Graphbau einschließlich Kompilierung.",
               "`signals`: kompletter Signallauf ohne Engine; enthält pybind-Aufruf, frische Instanz/Runtime, Target-Vektoren und Python-Listen-Konvertierung.",
-              "`backtest`: kompletter Lauf einschließlich Engine, Kosten (1 bp Commission, 2 bp Slippage), Metriken und nativer Accounting-Historien-Rekonstruktion.",
+              "`backtest`: kompletter Lauf einschließlich Engine, Kosten (1 bp Commission, 2 bp Slippage), nativer BacktestResult-Erzeugung und Metriken. Kein Accounting-Replay in den Bindings.",
               "Rückgabeobjekte werden innerhalb der Zeitmessung zerstört. Zugriffe auf Ergebnislisten/-felder nach dem Backtest sind nicht enthalten.",
               "Datenladen und Imports liegen außerhalb aller Messungen. Graphbau/Kompilierung sind außerhalb von signals/backtest; jede Auswertung beginnt mit frischem Zustand.", "",
               "Beide Pfade rechnen während der Auswertung in C++. Native Mean-Reversion-/SMA-Policies berechnen Fenster direkt (O(window)); Graph-SMA/Std werden inkrementell fortgeschrieben. "

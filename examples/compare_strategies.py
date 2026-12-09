@@ -11,22 +11,50 @@ from mean_reversion import mean_reversion
 from sma_crossover import sma_crossover
 
 
+RESULT_MEMBERS = (
+    "dates", "equity_curve", "execution_log", "final_valuation", "rejections",
+    "account_event_log", "risk_history", "trading_activity_history", "metrics",
+)
+VALUATION_FIELDS = ("cash", "equity", "position_market_value", "realized_pnl", "unrealized_pnl",
+                    "total_fees", "net_pnl", "account_event_pnl", "long_market_value", "short_market_value")
+METRIC_FIELDS = ("total_return", "max_drawdown", "volatility", "sharpe_ratio", "num_bars")
+FILL_FIELDS = ("order_id", "instrument", "quantity", "price", "fee", "bar_index", "date")
+REJECTION_FIELDS = ("order_id", "instrument", "date", "bar_index", "reason")
+EVENT_FIELDS = ("type", "amount", "date", "bar_index", "instrument")
+RISK_FIELDS = ("long_exposure", "short_exposure", "gross_exposure", "net_exposure", "gross_leverage",
+               "net_exposure_ratio", "nonzero_market_value_positions", "largest_position_share", "herfindahl_index")
+ACTIVITY_FIELDS = ("buy_notional", "sell_notional", "gross_traded_notional", "turnover")
+
+
+def record_values(record, fields):
+    return tuple(getattr(record, field) for field in fields)
+
+
+def assert_records_equal(left, right, fields):
+    assert [record_values(value, fields) for value in left] == [record_values(value, fields) for value in right]
+
+
+def assert_results_equal(native_result, graph_result):
+    """Compare only members stored in the native BacktestResult; no replay."""
+    assert isinstance(native_result, bt.BacktestResult)
+    assert isinstance(graph_result, bt.BacktestResult)
+    assert native_result.dates == graph_result.dates
+    np.testing.assert_array_equal(native_result.equity_curve, graph_result.equity_curve)
+    assert_records_equal(native_result.execution_log.fills, graph_result.execution_log.fills, FILL_FIELDS)
+    assert_records_equal(native_result.rejections, graph_result.rejections, REJECTION_FIELDS)
+    assert_records_equal(native_result.account_event_log.events, graph_result.account_event_log.events, EVENT_FIELDS)
+    assert_records_equal(native_result.risk_history, graph_result.risk_history, RISK_FIELDS)
+    assert_records_equal(native_result.trading_activity_history, graph_result.trading_activity_history, ACTIVITY_FIELDS)
+    assert record_values(native_result.final_valuation, VALUATION_FIELDS) == record_values(graph_result.final_valuation, VALUATION_FIELDS)
+    assert record_values(native_result.metrics, METRIC_FIELDS) == record_values(graph_result.metrics, METRIC_FIELDS)
+    assert native_result.num_bars == graph_result.num_bars
+
+
 def assert_equivalent(native, graph, data, **costs):
-    """Run both policies independently and check signals and full accounting."""
+    """Run both policies independently and compare the engine's own results."""
     assert native.signals(data) == graph.signals(data), "Signals differ"
     native_result, graph_result = native.run(data, **costs), graph.run(data, **costs)
-    for field in ("dates", "equity_curve", "position_history", "cash_history",
-                  "realized_pnl_history", "unrealized_pnl_history"):
-        np.testing.assert_array_equal(getattr(native_result, field), getattr(graph_result, field), err_msg=field)
-    def fills(result):
-        return [(f.order_id, f.instrument, f.quantity, f.price, f.fee, f.bar_index, f.date) for f in result.fills]
-    assert fills(native_result) == fills(graph_result), "Fills differ"
-    assert native_result.num_rejections == graph_result.num_rejections
-    for field in ("cash", "equity", "position_market_value", "realized_pnl", "unrealized_pnl",
-                  "total_fees", "net_pnl", "long_market_value", "short_market_value"):
-        assert getattr(native_result.final_valuation, field) == getattr(graph_result.final_valuation, field), field
-    for field in ("total_return", "max_drawdown", "volatility", "sharpe_ratio", "num_bars"):
-        assert getattr(native_result.metrics, field) == getattr(graph_result.metrics, field), field
+    assert_results_equal(native_result, graph_result)
     return native_result
 
 
@@ -49,7 +77,8 @@ def main():
     }
     summary = {"instrument": args.instrument, "bars": data.num_bars,
                "dataset_sha256": hashlib.sha256(args.csv.read_bytes()).hexdigest(),
-               "commission_bps": 1, "slippage_bps": 2, "comparisons": {}}
+               "commission_bps": 1, "slippage_bps": 2,
+               "compared_result_members": RESULT_MEMBERS, "comparisons": {}}
     for name, (native, graph) in strategies.items():
         result = assert_equivalent(native, graph, data, commission_bps=1, slippage_bps=2)
         summary["comparisons"][name] = {"identical": True, "fills": len(result.fills),

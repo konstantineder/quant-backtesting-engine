@@ -160,7 +160,8 @@ def test_multi_instrument_output_order_quantities_and_cash_constraints():
     data = market([[100, 200], [101, 201], [102, 202]], ids=("AAPL", "MSFT"))
     assert compiled.signals(data) == [[-2.0, 3.0], None, None]
     result = compiled.run(data)
-    assert result.position_history[-1] == [-2., 3.]
+    assert [fill.quantity for fill in result.fills] == [-2., 3.]
+    assert result.final_valuation.position_market_value == 402.
     assert all(fill.bar_index == 1 for fill in result.fills)
     assert compiled.run(data, trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY).num_rejections == 1
 
@@ -178,9 +179,9 @@ def test_mean_reversion_native_python_equivalence_and_repeated_runs():
     result = python.run(data, commission_bps=2, slippage_bps=3)
     reference = native.run(data, commission_bps=2, slippage_bps=3)
     repeated = python.run(data, commission_bps=2, slippage_bps=3)
-    for field in ("equity_curve", "position_history", "cash_history", "realized_pnl_history", "unrealized_pnl_history"):
-        np.testing.assert_array_equal(getattr(result, field), getattr(reference, field))
-        np.testing.assert_array_equal(getattr(result, field), getattr(repeated, field))
+    from compare_strategies import assert_results_equal
+    assert_results_equal(result, reference)
+    assert_results_equal(result, repeated)
     fills = lambda r: [(f.order_id, f.instrument, f.quantity, f.price, f.fee, f.bar_index, f.date) for f in r.fills]
     assert fills(result) == fills(reference) == fills(repeated)
     assert result.fills[0].bar_index == 6
@@ -257,11 +258,11 @@ def test_frozen_yahoo_daily_data_native_strategies_match_python_graphs():
     data = bt.HistoricalMarketData([row["Date"] for row in rows], ["MSFT"], **fields)
     native = bt.MeanReversionStrategy(instrument_index=0).run(data, commission_bps=1, slippage_bps=2)
     python = mean_reversion("MSFT").run(data, commission_bps=1, slippage_bps=2)
-    assert len(rows) == metadata["rows"] >= 1200
-    assert (dt.date.fromisoformat(rows[-1]["Date"]) - dt.date.fromisoformat(rows[0]["Date"])).days >= 1825
+    assert len(rows) == metadata["rows"] >= 2400
+    assert (dt.date.fromisoformat(rows[-1]["Date"]) - dt.date.fromisoformat(rows[0]["Date"])).days >= 10 * 365 - 7
     assert native.equity_curve == python.equity_curve
-    assert native.cash_history == python.cash_history
-    assert native.position_history == python.position_history
+    from compare_strategies import assert_results_equal
+    assert_results_equal(native, python)
     assert [(f.quantity, f.price, f.fee, f.bar_index) for f in native.fills] == [
         (f.quantity, f.price, f.fee, f.bar_index) for f in python.fills]
     from compare_strategies import assert_equivalent
@@ -277,7 +278,7 @@ def reference_accounting(prices, *, window=5, entry=1.2, exit=.4):
     import statistics
     cash, quantity, average, realized, fees, pending = 100000., 0., 0., 0., 0., 0.
     previous = None
-    history = {name: [] for name in ("equity_curve", "cash_history", "position_history", "realized_pnl_history", "unrealized_pnl_history")}
+    equity_curve = []
     fills, signals = [], []
     for bar, close in enumerate(prices):
         if pending:
@@ -298,11 +299,7 @@ def reference_accounting(prices, *, window=5, entry=1.2, exit=.4):
             fees += fee
             pending = 0.
         equity = cash + quantity * close
-        history["equity_curve"].append(equity)
-        history["cash_history"].append(cash)
-        history["position_history"].append([quantity])
-        history["realized_pnl_history"].append(realized)
-        history["unrealized_pnl_history"].append(quantity * (close - average))
+        equity_curve.append(equity)
         target = None
         if bar >= window - 1:
             samples = prices[bar - window + 1:bar + 1]
@@ -318,7 +315,10 @@ def reference_accounting(prices, *, window=5, entry=1.2, exit=.4):
             signals.append([target])
         else:
             signals.append(None)
-    return history, fills, signals, fees
+    final = {"cash": cash, "position_market_value": quantity * prices[-1],
+             "realized_pnl": realized, "unrealized_pnl": quantity * (prices[-1] - average),
+             "total_fees": fees, "equity": equity_curve[-1]}
+    return equity_curve, fills, signals, final
 
 
 def test_native_and_graph_mean_reversion_against_python_accounting_reference():
@@ -329,12 +329,12 @@ def test_native_and_graph_mean_reversion_against_python_accounting_reference():
     native = bt.MeanReversionStrategy(0, 5, 1.2, .4)
     graph = mean_reversion(window=5, entry=1.2, exit=.4)
     result = assert_equivalent(native, graph, data, commission_bps=2, slippage_bps=3)
-    histories, fills, signals, fees = reference_accounting(prices)
+    equity, fills, signals, final = reference_accounting(prices)
     assert native.signals(data) == graph.signals(data) == signals
-    for field, expected in histories.items():
-        np.testing.assert_allclose(getattr(result, field), expected, atol=1e-7, rtol=1e-12)
+    np.testing.assert_allclose(result.equity_curve, equity, atol=1e-7, rtol=1e-12)
+    for field, expected in final.items():
+        assert getattr(result.final_valuation, field) == pytest.approx(expected, abs=1e-7)
     np.testing.assert_allclose([(f.bar_index, f.quantity, f.price, f.fee) for f in result.fills], fills, atol=1e-8, rtol=1e-12)
-    assert result.final_valuation.total_fees == pytest.approx(fees)
 
 
 def test_native_strategy_configuration_fresh_instances_and_validation():
@@ -372,7 +372,8 @@ def test_constant_window_holds_an_existing_native_and_graph_position():
     result = assert_equivalent(native, graph, data)
     assert native.signals(data) == [None] * 5 + [[1.0]] + [None] * 8
     assert len(result.fills) == 1
-    assert result.position_history[-1][0] > 0
+    assert result.final_valuation.long_market_value > 0
+    assert result.risk_history[-1].nonzero_market_value_positions == 1
 
 
 def test_native_sma_matches_python_graph_in_python():
@@ -388,3 +389,72 @@ def test_native_sma_matches_python_graph_in_python():
     two_columns = market([[100, 100], [100, 102], [100, 104], [100, 106]], ids=("MSFT", "AAPL"))
     indexed = bt.SmaCrossoverStrategy(1, 1, 3)
     assert indexed.signals(two_columns)[2] == [0.0, 1.0]
+
+
+def test_native_backtest_result_exposes_stored_members_without_replay_histories():
+    graph = bt.GraphBuilder()
+    graph.set_output({"AAPL": graph.constant(2)}, target_kind=bt.TargetKind.QUANTITIES)
+    result = graph.compile(["AAPL"]).run(market([100, 110, 120]), commission_bps=1)
+    assert isinstance(result, bt.BacktestResult)
+    assert result.num_bars == 3
+    assert result.dates == ["2024-01-01", "2024-01-02", "2024-01-03"]
+    assert len(result.equity_curve) == len(result.risk_history) == len(result.trading_activity_history) == 3
+    assert isinstance(result.execution_log, bt.ExecutionLog)
+    assert result.execution_log.size == len(result.execution_log) == len(result.fills) == 1
+    assert not result.execution_log.empty
+    fill = result.execution_log.at(0)
+    assert (fill.order_id, fill.instrument, fill.bar_index, fill.date) == (1, 0, 1, "2024-01-02")
+    assert (fill.quantity, fill.abs_quantity, fill.price, fill.side) == (2., 2., 110., bt.OrderSide.BUY)
+    assert fill.fee == pytest.approx(.022)
+    assert result.final_valuation.cash == pytest.approx(99779.978)
+    assert result.final_valuation.position_market_value == 240
+    assert result.final_valuation.realized_pnl == 0
+    assert result.final_valuation.unrealized_pnl == 20
+    assert result.final_valuation.account_event_pnl == 0
+    assert result.final_valuation.equity == result.equity_curve[-1]
+    assert result.metrics.num_bars == result.num_bars
+    assert result.rejections == [] and result.num_rejections == 0
+    assert isinstance(result.account_event_log, bt.AccountEventLog)
+    assert result.account_event_log.events == [] and len(result.account_event_log) == 0
+    flat, held = result.risk_history[:2]
+    assert isinstance(held, bt.PortfolioRisk)
+    assert flat.largest_position_share is None and flat.herfindahl_index is None
+    assert held.nonzero_market_value_positions == 1
+    assert held.long_exposure == held.net_exposure == held.gross_exposure == 220
+    assert held.short_exposure == 0 and held.largest_position_share == held.herfindahl_index == 1
+    assert held.gross_leverage == held.net_exposure_ratio == pytest.approx(220 / result.equity_curve[1])
+    before, traded = result.trading_activity_history[:2]
+    assert isinstance(traded, bt.TradingActivitySnapshot)
+    assert before.gross_traded_notional == 0
+    assert traded.buy_notional == traded.gross_traded_notional == 220
+    assert traded.sell_notional == 0 and traded.turnover == pytest.approx(220 / 100000)
+    for old_history in ("position_history", "cash_history", "realized_pnl_history", "unrealized_pnl_history"):
+        assert not hasattr(result, old_history)
+    with pytest.raises(AttributeError):
+        result.final_valuation.cash = 0
+    with pytest.raises(AttributeError):
+        held.gross_exposure = 0
+    with pytest.raises(IndexError):
+        result.execution_log.at(99)
+    copied_fills = result.fills
+    copied_fills.clear()
+    assert len(result.fills) == 1
+    # reference_internal retains the result even when only nested objects live.
+    log, events, valuation, metrics = result.execution_log, result.account_event_log, result.final_valuation, result.metrics
+    del result
+    gc.collect()
+    assert log.at(0).quantity == fill.quantity == 2
+    assert len(events) == 0 and valuation.unrealized_pnl == 20 and metrics.num_bars == 3
+
+
+def test_native_result_rejections_expose_all_fields_and_reason():
+    graph = bt.GraphBuilder()
+    graph.set_output({"AAPL": graph.constant(-2)}, target_kind=bt.TargetKind.QUANTITIES)
+    result = graph.compile(["AAPL"]).run(market([100, 110]), trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY)
+    assert result.execution_log.empty and result.fills == []
+    assert len(result.rejections) == result.num_rejections == 1
+    rejection = result.rejections[0]
+    assert isinstance(rejection, bt.OrderRejection)
+    assert (rejection.order_id, rejection.instrument, rejection.bar_index, rejection.date) == (1, 0, 1, "2024-01-02")
+    assert rejection.reason == bt.OrderRejectionReason.SHORT_SELLING_NOT_ALLOWED
+    assert result.final_valuation.cash == result.final_valuation.equity == 100000

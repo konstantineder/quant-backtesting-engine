@@ -1,19 +1,30 @@
 {
   "instrument": "MSFT",
-  "bars": 1508,
-  "dataset_sha256": "3616cc5567d0b0fff6c4f195d1a3ea1afc131899c0b8a6faba4e7eab1e1da519",
+  "bars": 2514,
+  "dataset_sha256": "e176ea65442319766b308816962b1daa5cbcc1a161c6d3d79d2e8f5c8ae2c0f2",
   "commission_bps": 1,
   "slippage_bps": 2,
+  "compared_result_members": [
+    "dates",
+    "equity_curve",
+    "execution_log",
+    "final_valuation",
+    "rejections",
+    "account_event_log",
+    "risk_history",
+    "trading_activity_history",
+    "metrics"
+  ],
   "comparisons": {
     "mean_reversion": {
       "identical": true,
-      "fills": 122,
-      "final_equity": 121920.58543892304
+      "fills": 200,
+      "final_equity": 163263.69993284775
     },
     "sma_crossover": {
       "identical": true,
-      "fills": 99,
-      "final_equity": 151596.16907354823
+      "fills": 171,
+      "final_equity": 213852.59176159644
     }
   }
 }
