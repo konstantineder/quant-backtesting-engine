@@ -19,6 +19,10 @@ def market(prices, *, ids=("AAPL",), opens=None):
                                    np.minimum(opening, close), close, np.ones_like(close) * 1000000)
 
 
+def universe_for(data):
+    return bt.InstrumentUniverse(data.instruments, bt.InstrumentRegistry(data.instruments))
+
+
 def plan(graph, expression, ids=("AAPL",)):
     graph.set_output({ids[0]: expression})
     return graph.compile(list(ids))
@@ -159,11 +163,14 @@ def test_multi_instrument_output_order_quantities_and_cash_constraints():
     compiled = graph.compile(["AAPL", "MSFT"])
     data = market([[100, 200], [101, 201], [102, 202]], ids=("AAPL", "MSFT"))
     assert compiled.signals(data) == [[-2.0, 3.0], None, None]
-    result = compiled.run(data)
+    universe = universe_for(data)
+    engine = bt.BacktestEngine()
+    result = engine.run(bt.GraphStrategy(compiled), universe, data)
     assert [fill.quantity for fill in result.fills] == [-2., 3.]
     assert result.final_valuation.position_market_value == 402.
     assert all(fill.bar_index == 1 for fill in result.fills)
-    assert compiled.run(data, trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY).num_rejections == 1
+    cash_engine = bt.BacktestEngine(bt.BacktestConfig(trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY))
+    assert cash_engine.run(bt.GraphStrategy(compiled), universe, data).num_rejections == 1
 
 
 def test_mean_reversion_native_python_equivalence_and_repeated_runs():
@@ -176,9 +183,10 @@ def test_mean_reversion_native_python_equivalence_and_repeated_runs():
     signals = python.signals(data)
     assert signals[:5] == [None] * 5
     assert [signal[0] for signal in signals if signal] == [1, -1, 0, 1, 0, 1, -1, 0]
-    result = python.run(data, commission_bps=2, slippage_bps=3)
-    reference = native.run(data, commission_bps=2, slippage_bps=3)
-    repeated = python.run(data, commission_bps=2, slippage_bps=3)
+    engine, universe, execution = bt.BacktestEngine(), universe_for(data), bt.ExecutionModel(2, 3)
+    result = engine.run(bt.GraphStrategy(python), universe, data, execution)
+    reference = engine.run(native, universe, data, execution)
+    repeated = engine.run(bt.GraphStrategy(python), universe, data, execution)
     from compare_strategies import assert_results_equal
     assert_results_equal(result, reference)
     assert_results_equal(result, repeated)
@@ -201,11 +209,14 @@ def test_zero_variance_protection_and_no_python_runtime_callbacks():
     compiled = plan(graph, expression)
     del indicator, expression, graph
     gc.collect()
-    compiled.run(market([100] * 10))
-    compiled.run(market([101] * 10))
+    engine = bt.BacktestEngine()
+    first, second = market([100] * 10), market([101] * 10)
+    engine.run(bt.GraphStrategy(compiled), universe_for(first), first)
+    engine.run(bt.GraphStrategy(compiled), universe_for(second), second)
     assert calls == ["build"]
     protected = mean_reversion(window=5, entry=1.2, exit=.4)
-    result = protected.run(market([100] * 20))
+    data = market([100] * 20)
+    result = engine.run(bt.GraphStrategy(protected), universe_for(data), data)
     assert not result.fills
     assert result.equity_curve == [100000.] * 20
     assert protected.signals(market([100] * 20)) == [None] * 20
@@ -220,6 +231,8 @@ def test_native_calls_release_gil(kind):
                 bt.MeanReversionStrategy(instrument_index=0, window=20) if kind == "mean_reversion" else
                 bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20))
     data = market([100 + (i % 31) for i in range(50000)])
+    engine, universe = bt.BacktestEngine(), universe_for(data)
+    instance = bt.GraphStrategy(compiled) if kind == "graph" else compiled
     start, stop = threading.Event(), threading.Event()
     stamps = []
     def worker():
@@ -234,7 +247,7 @@ def test_native_calls_release_gil(kind):
         sys.setswitchinterval(10)
         before = time.perf_counter()
         start.set()
-        compiled.run(data)
+        engine.run(instance, universe, data)
         after = time.perf_counter()
     finally:
         stop.set()
@@ -256,8 +269,9 @@ def test_frozen_yahoo_daily_data_native_strategies_match_python_graphs():
         rows = list(csv.DictReader(stream))
     fields = {name.lower(): [float(row[name]) for row in rows] for name in ("Open", "High", "Low", "Close", "Volume")}
     data = bt.HistoricalMarketData([row["Date"] for row in rows], ["MSFT"], **fields)
-    native = bt.MeanReversionStrategy(instrument_index=0).run(data, commission_bps=1, slippage_bps=2)
-    python = mean_reversion("MSFT").run(data, commission_bps=1, slippage_bps=2)
+    engine, universe, execution = bt.BacktestEngine(), universe_for(data), bt.ExecutionModel(1, 2)
+    native = engine.run(bt.MeanReversionStrategy(instrument_index=0), universe, data, execution)
+    python = engine.run(bt.GraphStrategy(mean_reversion("MSFT")), universe, data, execution)
     assert len(rows) == metadata["rows"] >= 2400
     assert (dt.date.fromisoformat(rows[-1]["Date"]) - dt.date.fromisoformat(rows[0]["Date"])).days >= 10 * 365 - 7
     assert native.equity_curve == python.equity_curve
@@ -348,8 +362,10 @@ def test_native_strategy_configuration_fresh_instances_and_validation():
     for strategy in (native, sma):
         data = market([100, 100, 100, 100, 100, 90, 110, 100])
         assert strategy.signals(data) == strategy.signals(data)
-        assert strategy.run(data).equity_curve == strategy.run(data).equity_curve
-        assert strategy.run(data).equity_curve == strategy.fresh_instance().run(data).equity_curve
+        engine, universe = bt.BacktestEngine(), universe_for(data)
+        first = engine.run(strategy.fresh_instance(), universe, data)
+        repeated = engine.run(strategy.fresh_instance(), universe, data)
+        assert first.equity_curve == repeated.equity_curve
     for kwargs in ({"window": 1}, {"entry": .5, "exit": .5}, {"exit": -1}, {"entry": math.nan}, {"exit": math.inf}):
         with pytest.raises(ValueError):
             bt.MeanReversionStrategy(**kwargs)
@@ -394,7 +410,8 @@ def test_native_sma_matches_python_graph_in_python():
 def test_native_backtest_result_exposes_stored_members_without_replay_histories():
     graph = bt.GraphBuilder()
     graph.set_output({"AAPL": graph.constant(2)}, target_kind=bt.TargetKind.QUANTITIES)
-    result = graph.compile(["AAPL"]).run(market([100, 110, 120]), commission_bps=1)
+    data = market([100, 110, 120])
+    result = bt.BacktestEngine().run(bt.GraphStrategy(graph.compile(["AAPL"])), universe_for(data), data, bt.ExecutionModel(1))
     assert isinstance(result, bt.BacktestResult)
     assert result.num_bars == 3
     assert result.dates == ["2024-01-01", "2024-01-02", "2024-01-03"]
@@ -450,7 +467,9 @@ def test_native_backtest_result_exposes_stored_members_without_replay_histories(
 def test_native_result_rejections_expose_all_fields_and_reason():
     graph = bt.GraphBuilder()
     graph.set_output({"AAPL": graph.constant(-2)}, target_kind=bt.TargetKind.QUANTITIES)
-    result = graph.compile(["AAPL"]).run(market([100, 110]), trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY)
+    data = market([100, 110])
+    engine = bt.BacktestEngine(bt.BacktestConfig(trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY))
+    result = engine.run(bt.GraphStrategy(graph.compile(["AAPL"])), universe_for(data), data)
     assert result.execution_log.empty and result.fills == []
     assert len(result.rejections) == result.num_rejections == 1
     rejection = result.rejections[0]
@@ -458,3 +477,108 @@ def test_native_result_rejections_expose_all_fields_and_reason():
     assert (rejection.order_id, rejection.instrument, rejection.bar_index, rejection.date) == (1, 0, 1, "2024-01-02")
     assert rejection.reason == bt.OrderRejectionReason.SHORT_SELLING_NOT_ALLOWED
     assert result.final_valuation.cash == result.final_valuation.equity == 100000
+
+
+def test_engine_configuration_validation_and_owned_snapshot():
+    config = bt.BacktestConfig(initial_cash=12345, bars_per_year=365,
+                               financing=bt.FinancingConfig(cash_interest_rate=.01))
+    engine = bt.BacktestEngine(config)
+    config.initial_cash = 1
+    config.financing.cash_interest_rate = .5
+    snapshot = engine.config
+    snapshot.initial_cash = -100
+    snapshot.financing.cash_interest_rate = .9
+    assert engine.config.initial_cash == 12345
+    assert engine.config.bars_per_year == 365
+    assert engine.config.financing.cash_interest_rate == .01
+    for kwargs in ({"initial_cash": 0}, {"initial_cash": math.nan}, {"bars_per_year": 0},
+                   {"financing": bt.FinancingConfig(borrowing_rate=-1)}):
+        with pytest.raises(ValueError):
+            bt.BacktestEngine(bt.BacktestConfig(**kwargs))
+    assert bt.ExecutionModel(1, 2).commission_bps == 1
+    assert bt.ExecutionModel(1, 2).slippage_bps == 2
+    with pytest.raises(ValueError):
+        bt.ExecutionModel(commission_bps=-1)
+    with pytest.raises(ValueError):
+        bt.ExecutionModel(slippage_bps=10000)
+
+
+def test_engine_preserves_native_strategy_state_and_explicit_graph_instantiation():
+    data = market([100, 101, 102, 103])
+    registry = bt.InstrumentRegistry()
+    registry.register_equity("AAPL")
+    universe = bt.InstrumentUniverse(["AAPL"], registry)
+    assert registry.contains("AAPL") and registry.size == universe.size == 1
+    assert universe.instruments == ["AAPL"]
+    del registry
+    gc.collect()  # The native universe's borrowed registry remains alive.
+    engine = bt.BacktestEngine()
+    native = bt.SmaCrossoverStrategy(0, 1, 2)
+    first = engine.run(native, universe, data)
+    assert first.fills
+    # The native engine does not reset a caller-owned strategy. Its long signal
+    # is already active, so reusing this instance does not emit it a second time.
+    second = engine.run(native, universe, data)
+    assert second.fills == []
+    fresh = engine.run(native.fresh_instance(), universe, data)
+    from compare_strategies import assert_results_equal
+    assert_results_equal(first, fresh)
+
+    graph = bt.GraphBuilder()
+    parameter = graph.parameter("weight", default=0.0)
+    compiled = plan(graph, parameter)
+    instance = bt.GraphStrategy(compiled, overrides={"weight": .5})
+    del compiled
+    gc.collect()
+    assert engine.run(instance, universe, data).fills
+    assert engine.run(instance, universe, data).fills == []
+    graph.set_output({"AAPL": parameter.sma(2)})
+    stateful = bt.GraphStrategy(graph.compile(["AAPL"]), overrides={"weight": .5})
+    assert engine.run(stateful, universe, data).fills
+    with pytest.raises(ValueError, match="consecutive"):
+        engine.run(stateful, universe, data)
+    assert not hasattr(native, "run")
+    assert not hasattr(bt.MeanReversionStrategy(), "run")
+    assert not hasattr(instance, "run")
+    compiled = graph.compile(["AAPL"])
+    assert not hasattr(compiled, "run")
+    with pytest.raises(TypeError):
+        engine.run(compiled, universe, data)
+    wrong_registry = bt.InstrumentRegistry(["MSFT"])
+    wrong_universe = bt.InstrumentUniverse(["MSFT"], wrong_registry)
+    with pytest.raises(ValueError):
+        engine.run(bt.SmaCrossoverStrategy(0, 1, 2), wrong_universe, data)
+
+
+def test_engine_exposes_native_financing_and_account_events():
+    graph = bt.GraphBuilder()
+    compiled = plan(graph, graph.constant(0.0))
+    data = market([100, 100, 100])
+    universe = universe_for(data)
+    config = bt.BacktestConfig(initial_cash=1000,
+                               financing=bt.FinancingConfig(cash_interest_rate=.365))
+    result = bt.BacktestEngine(config).run(bt.GraphStrategy(compiled), universe, data)
+    events = result.account_event_log.events
+    assert len(events) == 2
+    assert all(event.type == bt.AccountEventType.CASH_INTEREST and event.instrument is None for event in events)
+    assert [event.bar_index for event in events] == [1, 2]
+    assert [event.amount for event in events] == pytest.approx([1., 1.001])
+    assert result.final_valuation.cash == pytest.approx(1002.001)
+    assert result.final_valuation.account_event_pnl == pytest.approx(2.001)
+
+    graph.set_output({"AAPL": graph.constant(2)}, target_kind=bt.TargetKind.QUANTITIES)
+    compiled = graph.compile(["AAPL"])
+    payment = bt.DividendPayment(0, "2024-01-03", 2.0)
+    config.financing = bt.FinancingConfig(dividends=[payment])
+    engine = bt.BacktestEngine(config)
+    payment.amount_per_unit = 99  # Config and engine own independent copies.
+    result = engine.run(bt.GraphStrategy(compiled), universe, data)
+    event, = result.account_event_log.events
+    assert (event.type, event.instrument, event.bar_index, event.date, event.amount) == (
+        bt.AccountEventType.DIVIDEND, 0, 2, "2024-01-03", 4.)
+    assert result.final_valuation.account_event_pnl == 4
+    assert result.final_valuation.equity == 1004
+    invalid = bt.BacktestConfig(financing=bt.FinancingConfig(
+        dividends=[bt.DividendPayment(0, "2024-02-01", 1)]))
+    with pytest.raises(ValueError):
+        bt.BacktestEngine(invalid).run(bt.GraphStrategy(compiled), universe, data)

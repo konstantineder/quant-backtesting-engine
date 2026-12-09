@@ -63,6 +63,10 @@ def main():
         raise ValueError("Positive repetitions and at least three samples required")
     data = load_csv(args.data, args.instrument)
     costs = {"commission_bps": 1., "slippage_bps": 2.}
+    registry = bt.InstrumentRegistry(data.instruments)
+    universe = bt.InstrumentUniverse(data.instruments, registry)
+    engine = bt.BacktestEngine(bt.BacktestConfig())
+    execution = bt.ExecutionModel(**costs)
     cases = []
     for window in (20, 252):
         cases.append((f"Mean reversion ({window})",
@@ -79,7 +83,8 @@ def main():
         phases = {
             "construct": {"native": native_factory, "graph": graph_factory},
             "signals": {"native": lambda: native.signals(data), "graph": lambda: graph.signals(data)},
-            "backtest": {"native": lambda: native.run(data, **costs), "graph": lambda: graph.run(data, **costs)},
+            "backtest": {"native": lambda: engine.run(native.fresh_instance(), universe, data, execution),
+                         "graph": lambda: engine.run(bt.GraphStrategy(graph), universe, data, execution)},
         }
         for phase, actions in phases.items():
             measurements = measure_pair(actions, args.repetitions, args.samples)
@@ -97,6 +102,7 @@ def main():
               "extension": str(_backtesting.__file__),
               "extension_sha256": hashlib.sha256(Path(_backtesting.__file__).read_bytes()).hexdigest(),
               "instrument": args.instrument, "bars": data.num_bars, "dataset_sha256": digest,
+              "execution_api": "BacktestEngine.run",
               "dataset": matched, "repetitions": args.repetitions, "samples": args.samples,
               "warmup_calls_per_path": 5, "costs": costs, "results": results}
     args.output.mkdir(parents=True, exist_ok=True)
@@ -118,6 +124,7 @@ def main():
               "`signals`: kompletter Signallauf ohne Engine; enthält pybind-Aufruf, frische Instanz/Runtime, Target-Vektoren und Python-Listen-Konvertierung.",
               "`backtest`: kompletter Lauf einschließlich Engine, Kosten (1 bp Commission, 2 bp Slippage), nativer BacktestResult-Erzeugung und Metriken. Kein Accounting-Replay in den Bindings.",
               "Rückgabeobjekte werden innerhalb der Zeitmessung zerstört. Zugriffe auf Ergebnislisten/-felder nach dem Backtest sind nicht enthalten.",
+              "Engine, Konfiguration, Universe und ExecutionModel werden einmal vor den Backtest-Messungen erzeugt. Frische Strategieinstanzen werden innerhalb des gemessenen Aufrufs erzeugt.",
               "Datenladen und Imports liegen außerhalb aller Messungen. Graphbau/Kompilierung sind außerhalb von signals/backtest; jede Auswertung beginnt mit frischem Zustand.", "",
               "Beide Pfade rechnen während der Auswertung in C++. Native Mean-Reversion-/SMA-Policies berechnen Fenster direkt (O(window)); Graph-SMA/Std werden inkrementell fortgeschrieben. "
               "Die Messung vergleicht somit die vorhandenen Implementierungen; sie isoliert nicht ausschließlich Graph-Dispatch gegenüber einer identisch inkrementellen nativen Policy.",

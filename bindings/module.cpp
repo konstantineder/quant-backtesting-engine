@@ -5,4 +5,5 @@ PYBIND11_MODULE(_backtesting, module) {
     python_api::bindStrategy(module);
     python_api::bindResults(module);
     python_api::bindExecution(module);
+    python_api::bindEngine(module);
 }

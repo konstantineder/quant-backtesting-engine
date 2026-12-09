@@ -2,10 +2,13 @@
 
 The initial Python execution API supports equity universes, next-bar market
 execution, proportional commission/slippage and unrestricted/cash-only admission.
-It does not expose financing schedules or custom Python execution callbacks.
+Backtests run through the native BacktestEngine with explicit configuration,
+universe and execution model; custom Python execution callbacks are not exposed.
 """
 from ._backtesting import (
     AccountEvent, AccountEventLog, AccountEventType, AccountValuation, BacktestResult,
+    BacktestConfig, BacktestEngine, FinancingConfig, DividendPayment, ExecutionModel,
+    InstrumentRegistry, InstrumentUniverse, GraphStrategy,
     CompiledStrategy, EmissionMode, ExecutionLog, Expression, OrderRejection,
     OrderRejectionReason, OrderSide, PortfolioRisk, TradingActivitySnapshot,
     Fill, GraphBuilder, HistoricalMarketData, MeanReversionStrategy,
@@ -13,7 +16,8 @@ from ._backtesting import (
     TradingConstraintMode, lag, returns, rolling_std, sma, where,
 )
 
-__all__ = ["AccountEvent", "AccountEventLog", "AccountEventType", "ExecutionLog",
+__all__ = ["BacktestConfig", "BacktestEngine", "FinancingConfig", "DividendPayment",
+           "ExecutionModel", "InstrumentRegistry", "InstrumentUniverse", "GraphStrategy", "AccountEvent", "AccountEventLog", "AccountEventType", "ExecutionLog",
            "OrderRejection", "OrderRejectionReason", "OrderSide", "PortfolioRisk",
            "TradingActivitySnapshot", "AccountValuation", "BacktestResult", "CompiledStrategy", "EmissionMode",
            "Expression", "Fill", "GraphBuilder", "HistoricalMarketData",

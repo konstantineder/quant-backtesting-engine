@@ -53,7 +53,12 @@ def assert_results_equal(native_result, graph_result):
 def assert_equivalent(native, graph, data, **costs):
     """Run both policies independently and compare the engine's own results."""
     assert native.signals(data) == graph.signals(data), "Signals differ"
-    native_result, graph_result = native.run(data, **costs), graph.run(data, **costs)
+    registry = bt.InstrumentRegistry(data.instruments)
+    universe = bt.InstrumentUniverse(data.instruments, registry)
+    engine = bt.BacktestEngine(bt.BacktestConfig())
+    execution = bt.ExecutionModel(**costs)
+    native_result = engine.run(native.fresh_instance(), universe, data, execution)
+    graph_result = engine.run(bt.GraphStrategy(graph), universe, data, execution)
     assert_results_equal(native_result, graph_result)
     return native_result
 
@@ -78,6 +83,7 @@ def main():
     summary = {"instrument": args.instrument, "bars": data.num_bars,
                "dataset_sha256": hashlib.sha256(args.csv.read_bytes()).hexdigest(),
                "commission_bps": 1, "slippage_bps": 2,
+               "execution_api": "BacktestEngine.run",
                "compared_result_members": RESULT_MEMBERS, "comparisons": {}}
     for name, (native, graph) in strategies.items():
         result = assert_equivalent(native, graph, data, commission_bps=1, slippage_bps=2)

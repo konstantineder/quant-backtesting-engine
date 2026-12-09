@@ -206,8 +206,12 @@ price = graph.close("MSFT")
 mean = price.sma(20)
 weight = bt.where(price < mean, 1.0, 0.0)
 graph.set_output({"MSFT": weight})
-strategy = graph.compile(["MSFT"])
-result = strategy.run(data, commission_bps=1.0, slippage_bps=2.0)
+compiled = graph.compile(["MSFT"])
+registry = bt.InstrumentRegistry(["MSFT"])
+universe = bt.InstrumentUniverse(["MSFT"], registry)
+engine = bt.BacktestEngine(bt.BacktestConfig(initial_cash=100_000.0))
+execution = bt.ExecutionModel(commission_bps=1.0, slippage_bps=2.0)
+result = engine.run(bt.GraphStrategy(compiled), universe, data, execution)
 ```
 
 Standalone native strategies are exposed as C++ policies, with no graph construction:
@@ -215,11 +219,11 @@ Standalone native strategies are exposed as C++ policies, with no graph construc
 ```python
 native = bt.MeanReversionStrategy(instrument_index=0, window=20, entry=2.0, exit=0.5)
 sma = bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20)
-native_result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
-sma_result = sma.run(data)
+native_result = engine.run(native, universe, data, execution)
+sma_result = engine.run(sma, universe, data, execution)
 ```
 
-Comparisons against independently built Python graphs run in Python, in `test/python/test_api.py` and the executable `examples/compare_strategies.py`. Each native `signals`/`run` call reconstructs a fresh instance, and native work releases the GIL. The run returns the native `BacktestResult` directly: equity, execution/account-event logs, rejections, final valuation, risk/activity histories and metrics are exposed read-only. The binding performs no accounting replay.
+Comparisons against independently built Python graphs run in Python, in `test/python/test_api.py` and the executable `examples/compare_strategies.py`. The native engine is exposed directly, including its configuration and concrete `run` overloads. Each independent run needs a fresh strategy instance; use `fresh_instance()` for native policies or construct a new `GraphStrategy` from a compiled plan. Native work releases the GIL. The run returns the native `BacktestResult` directly: equity, execution/account-event logs, rejections, final valuation, risk/activity histories and metrics are exposed read-only. The binding performs no accounting replay.
 
 Build instructions, data shapes, execution scope, GIL handling and the protected mean-reversion reference are documented in [Python API and mean reversion](docs/architecture/stateful-time-series.md#native-strategien-und-python-vergleich). Type stubs are shipped with the module. The default C++ build remains independent of Python.
 

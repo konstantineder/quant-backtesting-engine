@@ -4,6 +4,7 @@
   "dataset_sha256": "e176ea65442319766b308816962b1daa5cbcc1a161c6d3d79d2e8f5c8ae2c0f2",
   "commission_bps": 1,
   "slippage_bps": 2,
+  "execution_api": "BacktestEngine.run",
   "compared_result_members": [
     "dates",
     "equity_curve",

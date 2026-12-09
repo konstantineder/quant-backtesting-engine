@@ -1,11 +1,9 @@
 #include "api.hpp"
-#include "backtesting/backtest_engine.hpp"
-#include "execution/commission/proportional_commission.hpp"
-#include "execution/slippage/fixed_bps_slippage.hpp"
 #include "strategy/graph/graph_evaluator.hpp"
 #include "strategy/graph_strategy.hpp"
 #include "strategy/mean_reversion_strategy.hpp"
 #include "strategy/sma_crossover_strategy.hpp"
+#include "strategy/strategy_policy.hpp"
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 #include <charconv>
@@ -49,29 +47,6 @@ MarketMatrix matrix(const Array& array, std::size_t rows, std::size_t columns) {
     return result;
 }
 
-InstrumentRegistry registryFor(const std::vector<std::string>& ids) {
-    InstrumentRegistry registry;
-    for (const auto& id : ids) registry.registerInstrument(Equity{id, id});
-    return registry;
-}
-std::vector<std::string> idsFor(const CompiledStrategy& strategy) {
-    std::vector<std::string> ids;
-    for (const auto& id : strategy.plan->instrumentIds()) ids.push_back(id.str());
-    return ids;
-}
-
-template<StrategyPolicy S>
-BacktestResult run(S& instance, const InstrumentUniverse& universe, const HistoricalMarketData& data,
-              double initial_cash, double bars_per_year, double commission_bps, double slippage_bps,
-              TradingConstraintMode mode) {
-    BacktestConfig config;
-    config.initial_cash = initial_cash;
-    config.bars_per_year = bars_per_year;
-    config.trading_constraint_mode = mode;
-    const BacktestEngine engine{config};
-    const ExecutionModel execution{FixedBpsSlippage{slippage_bps}, ProportionalCommission{commission_bps}};
-    return engine.run(instance, universe, data, execution);
-}
 template<StrategyPolicy S>
 std::vector<std::optional<std::vector<double>>> signals(S& strategy, const HistoricalMarketData& data) {
     std::vector<std::optional<std::vector<double>>> result;
@@ -100,22 +75,8 @@ py::class_<S> bindNativeStrategy(py::module_& module, const char* name) {
                 result = signals(instance, data);
             }
             return result;
-        }, py::arg("data"))
-        .def("run", [](const S& configuration, const HistoricalMarketData& data,
-                       double cash, double bars_per_year, double commission,
-                       double slippage, TradingConstraintMode mode) {
-            BacktestResult result;
-            {
-                py::gil_scoped_release release;
-                const auto registry = registryFor(data.instrumentIds());
-                const auto universe = InstrumentUniverse::fromInstrumentIds(data.instrumentIds(), registry);
-                auto instance = configuration.freshInstance();
-                result = run(instance, universe, data, cash, bars_per_year, commission, slippage, mode);
-            }
-            return result;
-        }, py::arg("data"), py::kw_only(), py::arg("initial_cash") = 100000.0,
-           py::arg("bars_per_year") = 252.0, py::arg("commission_bps") = 0.0, py::arg("slippage_bps") = 0.0,
-           py::arg("trading_constraint_mode") = TradingConstraintMode::UNRESTRICTED);
+        }, py::arg("data"));
+
     return strategy;
 }
 } // namespace
@@ -149,6 +110,12 @@ void bindExecution(py::module_& module) {
         .def_property_readonly("short_window", &SmaCrossoverStrategy::shortWindow)
         .def_property_readonly("long_window", &SmaCrossoverStrategy::longWindow);
 
+    py::class_<GraphStrategy>(module, "GraphStrategy")
+        .def(py::init([](const CompiledStrategy& compiled, const py::dict& values) {
+            const auto parameters = overrides(values);
+            return GraphStrategy{compiled.plan, parameters};
+        }), py::arg("compiled"), py::arg("overrides") = py::dict());
+
     py::class_<CompiledStrategy>(module, "CompiledStrategy")
         .def_property_readonly("required_history", [](const CompiledStrategy& s) { return s.plan->outputRequiredHistory(); })
         .def_property_readonly("num_nodes", [](const CompiledStrategy& s) { return s.plan->nodes().size(); })
@@ -178,23 +145,7 @@ void bindExecution(py::module_& module) {
                 result = signals(instance, data);
             }
             return result;
-        }, py::arg("data"), py::arg("overrides") = py::dict())
-        .def("run", [](const CompiledStrategy& strategy, const HistoricalMarketData& data,
-                       const py::dict& values, double cash, double bars_per_year,
-                       double commission, double slippage, TradingConstraintMode mode) {
-            const auto parameters = overrides(values);
-            BacktestResult result;
-            {
-                py::gil_scoped_release release;
-                const auto ids = idsFor(strategy);
-                const auto registry = registryFor(ids);
-                const auto universe = InstrumentUniverse::fromInstrumentIds(ids, registry);
-                GraphStrategy instance{strategy.plan, parameters};
-                result = run(instance, universe, data, cash, bars_per_year, commission, slippage, mode);
-            }
-            return result;
-        }, py::arg("data"), py::kw_only(), py::arg("overrides") = py::dict(), py::arg("initial_cash") = 100000.0,
-           py::arg("bars_per_year") = 252.0, py::arg("commission_bps") = 0.0, py::arg("slippage_bps") = 0.0,
-           py::arg("trading_constraint_mode") = TradingConstraintMode::UNRESTRICTED);
+        }, py::arg("data"), py::arg("overrides") = py::dict());
+
 }
 } // namespace python_api

@@ -357,11 +357,16 @@ Beide nativen Klassen sind direkt über pybind verfügbar:
 native = bt.MeanReversionStrategy(instrument_index=0, window=20, entry=2.0, exit=0.5)
 sma = bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20)
 signals = native.signals(data)
-result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
+registry = bt.InstrumentRegistry(data.instruments)
+universe = bt.InstrumentUniverse(data.instruments, registry)
+config = bt.BacktestConfig(initial_cash=100_000.0, bars_per_year=252.0)
+engine = bt.BacktestEngine(config)
+execution = bt.ExecutionModel(commission_bps=1.0, slippage_bps=2.0)
+result = engine.run(native, universe, data, execution)
 fresh = native.fresh_instance()
 ```
 
-Instrumentindizes beziehen sich auf die Datenspalten. Konfigurationseigenschaften sind nur lesbar. Jeder Python-Aufruf von `signals` und `run` erzeugt über `freshInstance()` eine neue native Instanz. Native Policies und GraphStrategy verwenden dieselbe BacktestEngine und einen gemeinsamen dünnen Aufruf-Helper für die native Engine; beide geben den GIL während nativer Arbeit frei. Die native Strategie wird dabei nicht in einen Graphen übersetzt.
+Instrumentindizes beziehen sich auf die Datenspalten. Konfigurationseigenschaften sind nur lesbar. Die diagnostische Methode `signals` arbeitet auf einer frischen Instanz. Vollständige Backtests laufen ausschließlich über die exponierte native BacktestEngine. Deren `run` verändert die übergebene Strategie wie in C++; es erfolgt kein automatischer Reset. Für unabhängige Läufe muss eine neue native Instanz über `fresh_instance()` oder ein neuer `GraphStrategy(compiled, overrides=...)` erzeugt werden. Der GIL wird während der nativen Ausführung freigegeben. Die native Strategie wird dabei nicht in einen Graphen übersetzt.
 
 Die Python-Gegenstücke liegen in `examples/mean_reversion.py` und `examples/sma_crossover.py`. Die Gegenüberstellung liegt in `test/python/test_api.py` und `examples/compare_strategies.py`, nicht in einem C++-Mean-Reversion-Vergleichstest. Die frühere C++-Graph-Referenz und ihre Vergleichstests sind entfernt. Eine unabhängige reine Python-Referenz berechnet zusätzlich Statistik, Signale, Next-Bar-Fills, Kosten und Accounting. Die Checks vergleichen Signale und alle gespeicherten BacktestResult-Daten: Daten/Equity, ExecutionLog, finale AccountValuation, Rejections, AccountEventLog, PortfolioRisk-Historie, TradingActivity-Historie und PerformanceMetrics. Sie prüfen ebenfalls wiederholte Läufe, Indexierung und HOLD bei konstantem Fenster trotz bestehender Position.
 
@@ -386,7 +391,7 @@ Der ausführbare Python-Vergleich prüft beide Strategiearten auf den eingefrore
 
 ### Direkte Bindings für BacktestResult
 
-Die Python-`BacktestResult`-Klasse bindet direkt den gleichnamigen nativen C++-Typ. Der Binding-Aufruf konfiguriert die bestehende BacktestEngine und ExecutionModel und gibt unmittelbar `engine.run(...)` zurück. Es gibt keinen `RunResult`-Wrapper, keinen zweiten Account und keine Wiederholung von Settlement oder Bewertung in der Binding-Schicht. Die native Engine und die native Ergebnisstruktur bleiben unverändert.
+Die Python-`BacktestResult`-Klasse bindet direkt den gleichnamigen nativen C++-Typ. Die Python-Schnittstelle bindet konkrete Instantiierungen der bestehenden nativen Memberfunktion `BacktestEngine::run` direkt. Engine, Konfiguration, Universe und ExecutionModel werden vom Aufrufer explizit erzeugt; der Aufruf gibt das native BacktestResult zurück. Es gibt keinen `RunResult`-Wrapper, keinen zweiten Account und keine Wiederholung von Settlement oder Bewertung in der Binding-Schicht. Die native Engine und die native Ergebnisstruktur bleiben unverändert.
 
 Alle neun gespeicherten Ergebniskomponenten sind nur lesbar exponiert:
 
@@ -407,3 +412,22 @@ Die enthaltenen Typen ExecutionLog, Fill, AccountValuation, OrderRejection, Acco
 Native Spans werden erst beim Zugriff auf eine Property in Python-Listen umgewandelt; dabei werden gespeicherte Werte kopiert, keine Kennzahlen neu berechnet. Referenzen auf enthaltene Logs, Bewertung und Metriken behalten über `reference_internal` ihr natives Ergebnisobjekt am Leben. Die nachträglich rekonstruierten Properties `position_history`, `cash_history`, `realized_pnl_history` und `unrealized_pnl_history` entfallen, da diese nicht in der nativen Ergebnisstruktur gespeichert werden.
 
 `examples/compare_strategies.py::assert_results_equal` vergleicht direkt alle Ergebniskomponenten und ihre Felder. Die unabhängige Python-Testreferenz prüft zusätzlich die gespeicherte Equity-Kurve, Fills und finale Bewertungswerte. Binding-Tests prüfen native Logzugriffe, Rejection-Gründe, Risiko-/Trading-Activity-Historien, optionale Werte, Schreibschutz und die Lebensdauer verschachtelter Ergebnisobjekte.
+
+
+### Explizite BacktestEngine-API in Python
+
+`BacktestConfig` bindet alle nativen Konfigurationsfelder: initial_cash, bars_per_year, trading_constraint_mode und financing. Die enthaltene FinancingConfig exponiert cash_interest_rate, borrowing_rate, short_borrow_rate, day_count_basis und dividends; DividendPayment bindet InstrumentIndex, Datum und amount_per_unit. Konfigurationen werden vom nativen Engine-Konstruktor validiert. Eine Engine besitzt ihre eigene Kopie. `engine.config` liefert eine unabhängige Momentaufnahme; Änderungen daran verändern die Engine nicht.
+
+`InstrumentRegistry` und `InstrumentUniverse` sind native Klassen. Die Python-Registrierung unterstützt derzeit Equities. Das Universe hält den Python-Registry-Besitzer am Leben und bewahrt die native ID-Reihenfolge. `ExecutionModel(commission_bps=0, slippage_bps=0)` bindet die vorhandene native Template-Komposition aus FixedBpsSlippage und ProportionalCommission; die Kosten gehören zum ExecutionModel und nicht zur BacktestConfig.
+
+```python
+compiled = graph.compile(data.instruments)
+instance = bt.GraphStrategy(compiled, overrides={"weight": 0.5})
+result = engine.run(instance, universe, data, execution)
+```
+
+Die Engine-Methoden sind direkte pybind-Bindings von `BacktestEngine::run<S, E>` für MeanReversionStrategy, SmaCrossoverStrategy und GraphStrategy. Es gibt keine `run`-Methode mehr auf CompiledStrategy oder den Strategieklassen und keinen alternativen Binding-Backtest. CompiledStrategy bleibt ein unveränderlicher Plan mit diagnostischen `evaluate`-/`signals`-Methoden; GraphStrategy besitzt den veränderlichen Ausführungszustand.
+
+Das entspricht der nativen Zustandssemantik: Die Engine setzt Strategien nicht zurück und kopiert sie nicht automatisch. Ein erneut verwendeter nativer Signalzustand kann daher Signale unterdrücken; ein zustandsbehafteter Graph verweigert einen Neustart bei Bar null. Neue unabhängige Runs benötigen neue Strategieinstanzen. Die Engine selbst ist für mehrere Läufe wiederverwendbar. Die Methoden binden die native Memberfunktion mit `gil_scoped_release`; Argumentkonvertierung und Ergebnisübertragung geschehen mit gehaltenem GIL.
+
+Python-Tests prüfen die direkte API, fehlende Strategie-`run`-Methoden, explizite Graph-Instantiierung, erhaltenen Strategie-Zustand, unabhängige Config-Kopien, Registry-Lebensdauer, Kosten und native Validierung. Cash-Interest- und Dividend-Tests prüfen außerdem vollständige native AccountEventLog-Einträge durch die exponierte FinancingConfig. Beispiele, Vergleiche und Laufzeitmessungen rufen dieselbe Engine-API auf.
