@@ -1,19 +1,20 @@
 #pragma once
 
+#include "strategy/graph/node_id.hpp"
 #include "strategy/graph/parameter_set.hpp"
+#include "strategy/graph/scalar_value.hpp"
+#include "strategy/graph/time_series/time_series_runtime_state.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
-#include <cstdint>
-#include <optional>
-#include "strategy/runtime/observation.hpp"
-#include "strategy/time_series/time_series_runtime_state.hpp"
 
 class CompiledStrategyGraph;
 
-// Owns one run's parameters and result buffer. A shared, immutable plan keeps
-// its layout alive and identifies the evaluator with which it is compatible.
+// Owns one run's parameters, buffers and time-series state. The shared,
+// immutable plan defines their layout and is read by the stateless evaluator.
 class GraphRuntimeState {
 public:
     explicit GraphRuntimeState(
@@ -47,3 +48,7 @@ private:
     std::optional<std::size_t> last_bar_index_;
     bool failed_ = false;
 };
+
+// Invalid observations are never read as numerical placeholder zeroes.
+[[nodiscard]] Observation readObservation(NodeId node, const GraphRuntimeState& runtime);
+void writeObservation(NodeId node, Observation observation, GraphRuntimeState& runtime);

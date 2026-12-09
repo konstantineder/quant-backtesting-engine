@@ -1,5 +1,5 @@
-#include "strategy/time_series/lag.hpp"
-#include "strategy/time_series/numerical_helpers.hpp"
+#include "strategy/graph/time_series/lag.hpp"
+#include "strategy/graph/time_series/numerical_helpers.hpp"
 #include <stdexcept>
 
 void validate(const LagConfig& config) {

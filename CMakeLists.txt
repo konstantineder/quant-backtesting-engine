@@ -34,11 +34,11 @@ add_library(trader STATIC
     src/strategy/graph/parameter_set.cpp
     src/strategy/graph/graph_evaluator.cpp
     src/strategy/graph/graph_runtime_state.cpp
-    src/strategy/time_series/lag.cpp
-    src/strategy/time_series/sma.cpp
-    src/strategy/time_series/rolling_std.cpp
-    src/strategy/time_series/time_series_runtime_state.cpp
-    src/strategy/time_series/compilation.cpp
+    src/strategy/graph/time_series/lag.cpp
+    src/strategy/graph/time_series/sma.cpp
+    src/strategy/graph/time_series/rolling_std.cpp
+    src/strategy/graph/time_series/time_series_runtime_state.cpp
+    src/strategy/graph/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
     src/strategy/graph_strategy.cpp
 )
@@ -88,8 +88,8 @@ if(BUILD_TESTING)
         test/strategy/graph/test_graph_evaluator.cpp
         test/strategy/graph/test_graph_runtime_state.cpp
         test/strategy/graph/test_stateful_time_series.cpp
-        test/strategy/time_series/test_ring_buffer.cpp
-        test/strategy/time_series/test_kernels.cpp
+        test/strategy/graph/time_series/test_ring_buffer.cpp
+        test/strategy/graph/time_series/test_kernels.cpp
         test/strategy/graph/test_graph_strategy.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp
@@ -128,7 +128,7 @@ if(BUILD_TESTING)
     )
     target_link_libraries(portfolio_tests PRIVATE trader GTest::gtest_main)
 
-    add_executable(time_series_allocation_check test/strategy/time_series/allocation_check.cpp)
+    add_executable(time_series_allocation_check test/strategy/graph/time_series/allocation_check.cpp)
     target_link_libraries(time_series_allocation_check PRIVATE trader)
     add_test(NAME TimeSeriesAllocationCheck COMMAND time_series_allocation_check)
 

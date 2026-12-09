@@ -1,7 +1,7 @@
 #pragma once
-#include "strategy/runtime/observation.hpp"
-#include "strategy/time_series/ring_buffer.hpp"
-#include "strategy/time_series/time_series_config.hpp"
+#include "strategy/graph/scalar_value.hpp"
+#include "strategy/graph/time_series/ring_buffer.hpp"
+#include "strategy/graph/time_series/time_series_config.hpp"
 
 struct LagState {
     explicit LagState(const LagConfig& config);

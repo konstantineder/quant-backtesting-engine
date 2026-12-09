@@ -90,7 +90,7 @@ TEST(GraphRuntimeStateTest, InitializesDefaultsAndIndependentParameterBindings) 
 TEST(GraphRuntimeStateTest, OneConstEvaluatorUsesIndependentRuntimesAndReusesTheirBuffers) {
     const auto data = runtimeData();
     const auto plan = runtimePlan();
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState first{plan};
     const std::array overrides{ParameterOverride{"scale", 2.0}};
     GraphRuntimeState second{plan, overrides};
@@ -114,7 +114,7 @@ TEST(GraphRuntimeStateTest, OneConstEvaluatorUsesIndependentRuntimesAndReusesThe
 TEST(GraphRuntimeStateTest, FreshRuntimeStartsAnIndependentRunOnTheSameEvaluator) {
     const auto data = runtimeData();
     const auto plan = runtimePlan();
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState first{plan};
     const auto initial = evaluator.evaluate(StrategyContext{data, 0}, first);
     const std::vector<ScalarValue> expected{initial.begin(), initial.end()};
@@ -125,24 +125,34 @@ TEST(GraphRuntimeStateTest, FreshRuntimeStartsAnIndependentRunOnTheSameEvaluator
     EXPECT_EQ(std::vector(repeated.begin(), repeated.end()), expected);
 }
 
-TEST(GraphRuntimeStateTest, RejectsDifferentCompiledPlanEvenWithMatchingBufferShape) {
+TEST(GraphRuntimeStateTest, OneEvaluatorAlternatesBetweenDifferentPlans) {
     const auto data = runtimeData();
     const auto plan = runtimePlan();
-    const auto equivalent_copy = std::make_shared<const CompiledStrategyGraph>(*plan);
-    const GraphEvaluator evaluator{plan};
-    GraphRuntimeState incompatible{equivalent_copy};
-    const auto* storage = incompatible.values().data();
-    EXPECT_THROW((void)evaluator.evaluate(StrategyContext{data, 0}, incompatible), std::invalid_argument);
-    EXPECT_EQ(incompatible.values().data(), storage);
-    EXPECT_EQ(incompatible.values()[7], ScalarValue{0.0});
-    const GraphEvaluator compatible{equivalent_copy};
-    EXPECT_EQ(compatible.evaluate(StrategyContext{data, 0}, incompatible)[7], ScalarValue{100.5});
+    InstrumentRegistry registry;
+    registry.registerInstrument(Equity{"AAPL", "AAPL"});
+    const InstrumentUniverse universe{{InstrumentId{"AAPL"}}, registry};
+    StrategyGraph graph;
+    const auto price = graph.add(MarketDataNode{InstrumentId{"AAPL"}, MarketDataField::CLOSE});
+    const auto lag = graph.lag(price, 1);
+    graph.setOutputDefinition({TargetKind::WEIGHTS,
+        {{InstrumentId{"AAPL"}, lag}}, std::nullopt});
+    const auto other_plan = std::make_shared<const CompiledStrategyGraph>(GraphCompiler::compile(graph, universe));
+    const GraphEvaluator evaluator{};
+    GraphRuntimeState first{plan};
+    GraphRuntimeState second{other_plan};
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 0}, first)[7], ScalarValue{100.5});
+    (void)evaluator.evaluate(StrategyContext{data, 0}, second);
+    EXPECT_FALSE(second.isValid(lag));
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 1}, first)[7], ScalarValue{110.5});
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 1}, second)[lag.value()], ScalarValue{100.0});
+    EXPECT_TRUE(second.isValid(lag));
+    EXPECT_EQ(first.values()[7], ScalarValue{110.5});
 }
 
 TEST(GraphRuntimeStateTest, CopiesOwnIndependentValuesAndShareOnlyTheImmutablePlan) {
     const auto data = runtimeData();
     const auto plan = runtimePlan();
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState original{plan};
     (void)evaluator.evaluate(StrategyContext{data, 0}, original);
     auto copy = original;
@@ -157,7 +167,7 @@ TEST(GraphRuntimeStateTest, OwnsPlanLifetimeAndCopiesCallerOverrides) {
     const auto data = runtimeData();
     auto plan = runtimePlan();
     std::weak_ptr<const CompiledStrategyGraph> lifetime = plan;
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     std::vector<ParameterOverride> overrides{{"scale", 2.0}};
     GraphRuntimeState runtime{plan, overrides};
     overrides[0].value = 99.0;

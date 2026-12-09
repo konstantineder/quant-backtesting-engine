@@ -1,5 +1,5 @@
 #pragma once
-#include "strategy/time_series/time_series_config.hpp"
+#include "strategy/graph/time_series/time_series_config.hpp"
 #include <vector>
 
 using StateIndex = std::size_t;

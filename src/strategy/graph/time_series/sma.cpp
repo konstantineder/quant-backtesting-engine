@@ -1,5 +1,5 @@
-#include "strategy/time_series/sma.hpp"
-#include "strategy/time_series/numerical_helpers.hpp"
+#include "strategy/graph/time_series/sma.hpp"
+#include "strategy/graph/time_series/numerical_helpers.hpp"
 #include <cmath>
 #include <stdexcept>
 

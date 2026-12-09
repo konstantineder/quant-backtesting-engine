@@ -94,7 +94,7 @@ TEST(GraphValidityTest, MissingLagInputOccupiesAFullBarAndCanReturnValidPastValu
     const auto longlag=graph.lag(input,2);
     const auto intermittent=graph.add(WhereNode{condition,longlag,zero});
     const auto lag=graph.lag(intermittent,1);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     const std::vector<bool> expected{false,true,false,true,true};
     for(std::size_t i=0;i<data.numDates();++i) {
         (void)evaluator.evaluate(StrategyContext{data,i},runtime);
@@ -111,7 +111,7 @@ TEST(GraphValidityTest, WhereUsesOnlySelectedBranchAndStatelessOperationsWaitFor
     const auto divided=graph.add(DivideNode{one,lag});
     const auto compare=graph.add(CompareNode{ComparisonOperator::GREATER,lag,one});
     const auto logical=graph.add(AndNode{compare,flag});const auto inverse=graph.add(NotNode{compare});
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},runtime);
     EXPECT_TRUE(runtime.isValid(selected));
     for(auto node:{waiting,divided,compare,logical,inverse})EXPECT_FALSE(runtime.isValid(node));
@@ -124,7 +124,7 @@ TEST(GraphValidityTest, UnselectedStatefulBranchUpdatesAndSharedNodesUpdateOnlyO
     StrategyGraph graph;const auto input=source(graph);const auto lag=graph.lag(input,1);
     const auto flag=graph.add(ConstantNode{false});const auto one=graph.add(ConstantNode{1.0});
     (void)graph.add(WhereNode{flag,lag,one});const auto twice=graph.add(AddNode{lag,lag});
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},runtime);
     EXPECT_EQ(evaluator.evaluate(StrategyContext{data,1},runtime)[twice.value()],ScalarValue{4.0});
     EXPECT_EQ(runtime.timeSeries().lag_states[0].buffer.newest(),Observation{4});
@@ -134,7 +134,7 @@ TEST(StatefulEvaluationTest, LagSmaStdAndNestedOperationsMatchReferences) {
     StrategyGraph graph;const auto input=source(graph);const auto lag=graph.lag(input,1);
     const auto sma=graph.sma(input,2);const auto stddev=graph.rollingStd(input,2,0);
     const auto nested=graph.sma(lag,2);const auto nested2=graph.sma(sma,2);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     for(std::size_t i=0;i<data.numDates();++i) {
         const auto values=evaluator.evaluate(StrategyContext{data,i},runtime);
         EXPECT_EQ(runtime.isValid(lag),i>=1);EXPECT_EQ(runtime.isValid(sma),i>=1);EXPECT_EQ(runtime.isValid(stddev),i>=1);
@@ -149,7 +149,7 @@ TEST(StatefulEvaluationTest, MissingWindowRecoversWhenObservationLeavesBuffer) {
     const auto cond=graph.add(CompareNode{ComparisonOperator::GREATER,input,zero});const auto delayed=graph.lag(input,2);
     const auto intermittent=graph.add(WhereNode{cond,delayed,zero});
     const auto sma=graph.sma(intermittent,2);const auto stddev=graph.rollingStd(intermittent,2);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     for(std::size_t i=0;i<data.numDates();++i) {
         (void)evaluator.evaluate(StrategyContext{data,i},runtime);
         EXPECT_EQ(runtime.isValid(sma),i>=3);EXPECT_EQ(runtime.isValid(stddev),i>=3);
@@ -157,7 +157,7 @@ TEST(StatefulEvaluationTest, MissingWindowRecoversWhenObservationLeavesBuffer) {
 }
 TEST(StatefulEvaluationTest, IndependentRuntimesHaveIndependentStartTimesAndBuffers) {
     const auto data=seriesData({2,4,6,8});StrategyGraph graph;const auto input=source(graph);const auto lag=graph.lag(input,1);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState first{plan},second{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState first{plan},second{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},first);(void)evaluator.evaluate(StrategyContext{data,2},second);
     EXPECT_EQ(evaluator.evaluate(StrategyContext{data,1},first)[lag.value()],ScalarValue{2.0});
     EXPECT_EQ(evaluator.evaluate(StrategyContext{data,3},second)[lag.value()],ScalarValue{6.0});
@@ -165,7 +165,7 @@ TEST(StatefulEvaluationTest, IndependentRuntimesHaveIndependentStartTimesAndBuff
 }
 TEST(StatefulEvaluationTest, ConsecutiveIndicesRequiredButRejectedCallsDoNotAdvanceState) {
     const auto data=seriesData({2,4,6,8,10});StrategyGraph graph;const auto input=source(graph);const auto lag=graph.lag(input,1);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,2},runtime);
     for(std::size_t i:{2u,0u,4u}) EXPECT_THROW((void)evaluator.evaluate(StrategyContext{data,i},runtime),std::invalid_argument);
     EXPECT_FALSE(runtime.failed());
@@ -174,7 +174,7 @@ TEST(StatefulEvaluationTest, ConsecutiveIndicesRequiredButRejectedCallsDoNotAdva
 TEST(StatefulEvaluationTest, NumericalErrorsStillThrowAndFailedHistoryMustNotBeReused) {
     const auto data=seriesData({1,0,2});StrategyGraph graph;const auto input=source(graph);
     const auto lag=graph.lag(input,1);const auto one=graph.add(ConstantNode{1.0});(void)graph.add(DivideNode{one,input});
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},runtime);
     EXPECT_THROW((void)evaluator.evaluate(StrategyContext{data,1},runtime),std::domain_error);
     EXPECT_TRUE(runtime.failed());for(auto valid:runtime.validity())EXPECT_EQ(valid,0);
@@ -254,7 +254,7 @@ TEST(TimeSeriesIntegrationTest, SmaCrossoverMatchesNativeStrategyAndRepeatedRuns
 TEST(GraphValidityTest, StatelessFailureInvalidatesAllResultsAndCanRecover) {
     const auto data=seriesData({0,2});StrategyGraph graph;const auto input=source(graph);
     const auto one=graph.add(ConstantNode{1.0});const auto ratio=graph.add(DivideNode{one,input});
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     EXPECT_THROW((void)evaluator.evaluate(StrategyContext{data,0},runtime),std::domain_error);
     for(auto valid:runtime.validity())EXPECT_EQ(valid,0);
     EXPECT_FALSE(runtime.failed());
@@ -288,7 +288,7 @@ TEST(StatefulEvaluationTest, RollingStdOfReturnsAndIntegerLagHaveDoubleOutputs) 
     const auto ratio=graph.add(DivideNode{close,past});const auto one=graph.add(ConstantNode{1.0});
     const auto returns=graph.add(SubtractNode{ratio,one});const auto stddev=graph.rollingStd(returns,2);
     const auto integer=graph.add(ConstantNode{std::int64_t{7}});const auto integer_lag=graph.lag(integer,1);
-    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{plan};GraphRuntimeState runtime{plan};
+    const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},runtime);(void)evaluator.evaluate(StrategyContext{data,1},runtime);
     EXPECT_FALSE(runtime.isValid(stddev));
     const auto values=evaluator.evaluate(StrategyContext{data,2},runtime);

@@ -3,7 +3,7 @@
 #include "strategy/graph/nodes.hpp"
 #include "instrument/instrument_id.hpp"
 #include <variant>
-#include "strategy/time_series/time_series_state_layout.hpp"
+#include "strategy/graph/time_series/time_series_state_layout.hpp"
 
 struct CompiledMarketDataNode {
     InstrumentIndex instrument;

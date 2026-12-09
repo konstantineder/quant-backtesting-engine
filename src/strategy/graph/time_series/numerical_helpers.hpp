@@ -1,5 +1,5 @@
 #pragma once
-#include "strategy/runtime/observation.hpp"
+#include "strategy/graph/scalar_value.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

@@ -1,8 +1,8 @@
 #pragma once
-#include "strategy/time_series/lag.hpp"
-#include "strategy/time_series/sma.hpp"
-#include "strategy/time_series/rolling_std.hpp"
-#include "strategy/time_series/time_series_state_layout.hpp"
+#include "strategy/graph/time_series/lag.hpp"
+#include "strategy/graph/time_series/sma.hpp"
+#include "strategy/graph/time_series/rolling_std.hpp"
+#include "strategy/graph/time_series/time_series_state_layout.hpp"
 
 struct TimeSeriesRuntimeState {
     explicit TimeSeriesRuntimeState(const TimeSeriesStateLayout& layout);

@@ -87,8 +87,9 @@ protected:
 
 } // namespace
 
-TEST_F(GraphEvaluatorTest, NullPlanIsRejectedBeforeDereference) {
-    EXPECT_THROW((void)GraphEvaluator{nullptr}, std::invalid_argument);
+TEST_F(GraphEvaluatorTest, EvaluatorIsStatelessAndDefaultConstructible) {
+    static_assert(std::is_empty_v<GraphEvaluator>);
+    static_assert(std::is_default_constructible_v<GraphEvaluator>);
 }
 
 TEST_F(GraphEvaluatorTest, ConstantsKeepAllThreeScalarTypes) {
@@ -97,7 +98,7 @@ TEST_F(GraphEvaluatorTest, ConstantsKeepAllThreeScalarTypes) {
     const auto integer = graph.add(ConstantNode{std::int64_t{-20}});
     const auto boolean = graph.add(ConstantNode{false});
     const auto plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{plan};
     const auto values = evaluator.evaluate(context, evaluator_runtime);
     EXPECT_EQ(values[real.value()], ScalarValue{1.25});
@@ -115,7 +116,7 @@ TEST_F(GraphEvaluatorTest, ParametersUseDefaultsAndOverridesInTheirOriginalTypes
     const auto b = graph.add(ParameterNode{p1});
     const auto c = graph.add(ParameterNode{p2});
     const auto plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator defaults{plan};
+    const GraphEvaluator defaults{};
     GraphRuntimeState defaults_runtime{plan};
     const auto default_values = defaults.evaluate(context, defaults_runtime);
     EXPECT_EQ(default_values[a.value()], ScalarValue{1.0});
@@ -123,7 +124,7 @@ TEST_F(GraphEvaluatorTest, ParametersUseDefaultsAndOverridesInTheirOriginalTypes
     EXPECT_EQ(default_values[c.value()], ScalarValue{true});
     const std::array overrides{ParameterOverride{"integer", std::int64_t{50}},
         ParameterOverride{"real", 0.5}, ParameterOverride{"boolean", false}};
-    const GraphEvaluator custom{plan};
+    const GraphEvaluator custom{};
     GraphRuntimeState custom_runtime{plan, overrides};
     const auto values = custom.evaluate(context, custom_runtime);
     EXPECT_EQ(values[a.value()], ScalarValue{0.5});
@@ -143,7 +144,7 @@ TEST_F(GraphEvaluatorTest, ReadsAllMarketFieldsForEachInstrumentOnCurrentBar) {
         }
     }
     const auto plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{plan};
     const std::array expected{100.0, 103.0, 98.0, 101.0, 1000.0,
                              150.0, 153.0, 148.0, 151.0, 1200.0};
@@ -170,7 +171,7 @@ TYPED_TEST(ArithmeticEvaluationTest, ComputesAllOrderedNumericTypeCombinations) 
             const auto right = graph.add(ConstantNode{right_integer ? ScalarValue{std::int64_t{2}} : ScalarValue{2.0}});
             const auto result = graph.add(TypeParam{left, right});
             const auto plan = makeEvaluatorPlan(graph);
-            const GraphEvaluator evaluator{plan};
+            const GraphEvaluator evaluator{};
             GraphRuntimeState evaluator_runtime{plan};
             const auto values = evaluator.evaluate(this->context, evaluator_runtime);
             constexpr double expected = std::is_same_v<TypeParam, AddNode> ? 8.0 :
@@ -216,7 +217,7 @@ TYPED_TEST(IntegerEvaluationTest, ChecksOverflowAndRepresentableBoundariesBefore
         const auto right = graph.add(ConstantNode{test.right});
         const auto result = graph.add(TypeParam{left, right});
         const auto evaluator_plan = makeEvaluatorPlan(graph);
-        const GraphEvaluator evaluator{evaluator_plan};
+        const GraphEvaluator evaluator{};
         GraphRuntimeState evaluator_runtime{evaluator_plan};
         if (test.expected) {
             EXPECT_EQ(evaluator.evaluate(this->context, evaluator_runtime)[result.value()], ScalarValue{*test.expected});
@@ -236,7 +237,7 @@ TYPED_TEST(ArithmeticEvaluationTest, RejectsNonFiniteFloatingPointResults) {
     const auto right = graph.add(ConstantNode{right_value});
     const auto result = graph.add(TypeParam{left, right});
     const auto evaluator_plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     expectNodeError<std::overflow_error>(evaluator, evaluator_runtime, this->context, result);
 }
@@ -248,7 +249,7 @@ TEST_F(GraphEvaluatorTest, RejectsPositiveNegativeAndIntegerZeroDivisors) {
         const auto right = graph.add(ConstantNode{zero});
         const auto result = graph.add(DivideNode{left, right});
         const auto evaluator_plan = makeEvaluatorPlan(graph);
-        const GraphEvaluator evaluator{evaluator_plan};
+        const GraphEvaluator evaluator{};
         GraphRuntimeState evaluator_runtime{evaluator_plan};
         expectNodeError<std::domain_error>(evaluator, evaluator_runtime, context, result);
     }
@@ -263,7 +264,7 @@ TEST_F(GraphEvaluatorTest, IntegerDivisionReturnsFractionalDoubleAndHandlesMinOv
     const auto minus_one = graph.add(ConstantNode{std::int64_t{-1}});
     const auto large = graph.add(DivideNode{min, minus_one});
     const auto evaluator_plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     const auto values = evaluator.evaluate(context, evaluator_runtime);
     EXPECT_EQ(values[ratio.value()], ScalarValue{1.5});
@@ -288,7 +289,7 @@ TEST_F(GraphEvaluatorTest, ComputesAllNumericComparisonsIncludingMixedTypes) {
                 const auto right = graph.add(ConstantNode{right_integer ? ScalarValue{std::int64_t{2}} : ScalarValue{2.0}});
                 for (auto op : operations) { (void)graph.add(CompareNode{op, left, right}); }
                 const auto plan = makeEvaluatorPlan(graph);
-                const GraphEvaluator evaluator{plan};
+                const GraphEvaluator evaluator{};
                 GraphRuntimeState evaluator_runtime{plan};
                 const auto values = evaluator.evaluate(context, evaluator_runtime);
                 for (std::size_t op = 0; op < operations.size(); ++op) {
@@ -307,7 +308,7 @@ TEST_F(GraphEvaluatorTest, IntegerComparisonsPreservePrecisionAboveDoubleInteger
     const auto equal = graph.add(CompareNode{ComparisonOperator::EQUAL, a, b});
     const auto less = graph.add(CompareNode{ComparisonOperator::LESS, a, b});
     const auto evaluator_plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     const auto values = evaluator.evaluate(context, evaluator_runtime);
     EXPECT_EQ(values[equal.value()], ScalarValue{false});
@@ -326,7 +327,7 @@ TEST_F(GraphEvaluatorTest, BooleanEqualityAndLogicMatchTruthTables) {
             const auto either = graph.add(OrNode{left, right});
             const auto inverse = graph.add(NotNode{left});
             const auto plan = makeEvaluatorPlan(graph);
-            const GraphEvaluator evaluator{plan};
+            const GraphEvaluator evaluator{};
             GraphRuntimeState evaluator_runtime{plan};
             const auto values = evaluator.evaluate(context, evaluator_runtime);
             EXPECT_EQ(values[equal.value()], ScalarValue{a == b});
@@ -352,7 +353,7 @@ TEST_F(GraphEvaluatorTest, WhereSelectsEitherBranchWithRequiredNumericPromotion)
                 const auto no = graph.add(ConstantNode{no_values[no_type]});
                 const auto result = graph.add(WhereNode{condition, yes, no});
                 const auto plan = makeEvaluatorPlan(graph);
-                const GraphEvaluator evaluator{plan};
+                const GraphEvaluator evaluator{};
                 GraphRuntimeState evaluator_runtime{plan};
                 const auto values = evaluator.evaluate(context, evaluator_runtime);
                 ScalarValue expected = condition_value ? yes_values[yes_type] : no_values[no_type];
@@ -375,7 +376,7 @@ TEST_F(GraphEvaluatorTest, EagerEvaluationRejectsUnusedAndUnselectedFailingNodes
         const auto invalid = graph.add(DivideNode{one, zero});
         (void)graph.add(WhereNode{condition, invalid, one});
         const auto evaluator_plan = makeEvaluatorPlan(graph);
-        const GraphEvaluator evaluator{evaluator_plan};
+        const GraphEvaluator evaluator{};
         GraphRuntimeState evaluator_runtime{evaluator_plan};
         expectNodeError<std::domain_error>(evaluator, evaluator_runtime, context, invalid);
     }
@@ -383,7 +384,7 @@ TEST_F(GraphEvaluatorTest, EagerEvaluationRejectsUnusedAndUnselectedFailingNodes
     const auto zero = graph.add(ConstantNode{std::int64_t{0}});
     const auto invalid = graph.add(DivideNode{zero, zero});
     const auto evaluator_plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     expectNodeError<std::domain_error>(evaluator, evaluator_runtime, context, invalid);
 }
@@ -399,7 +400,7 @@ TEST_F(GraphEvaluatorTest, LogicalNodesDoNotSkipFailingDependencies) {
         (void)graph.add(AndNode{first, comparison});
         (void)graph.add(OrNode{first, comparison});
         const auto evaluator_plan = makeEvaluatorPlan(graph);
-        const GraphEvaluator evaluator{evaluator_plan};
+        const GraphEvaluator evaluator{};
         GraphRuntimeState evaluator_runtime{evaluator_plan};
         expectNodeError<std::domain_error>(evaluator, evaluator_runtime, context, invalid);
     }
@@ -412,7 +413,7 @@ TEST_F(GraphEvaluatorTest, ReusesBufferAndRecomputesForwardDependenciesForEachBa
     const auto product = graph.add(MultiplyNode{price, two});
     const auto sum = graph.add(AddNode{product, price});
     const auto evaluator_plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     const auto first_view = evaluator.evaluate(context, evaluator_runtime);
     const auto* storage = first_view.data();
@@ -425,7 +426,7 @@ TEST_F(GraphEvaluatorTest, ReusesBufferAndRecomputesForwardDependenciesForEachBa
 
 TEST_F(GraphEvaluatorTest, ContextInstrumentCountNamesAndOrderingMustMatch) {
     const auto evaluator_plan = makeEvaluatorPlan(StrategyGraph{});
-    const GraphEvaluator evaluator{evaluator_plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{evaluator_plan};
     for (const auto& ids : {std::vector<std::string>{"AAPL"},
                             std::vector<std::string>{"MSFT", "AAPL"},
@@ -445,9 +446,9 @@ TEST_F(GraphEvaluatorTest, IndependentEvaluatorsSharePlanButNotValuesOrOverrides
     const auto result = graph.add(MultiplyNode{price, source});
     auto plan = makeEvaluatorPlan(graph);
     const std::array overrides{ParameterOverride{"scale", 2.0}};
-    const GraphEvaluator first{plan};
+    const GraphEvaluator first{};
     GraphRuntimeState first_runtime{plan};
-    const GraphEvaluator second{plan};
+    const GraphEvaluator second{};
     GraphRuntimeState second_runtime{plan, overrides};
     plan.reset();
     const auto first_view = first.evaluate(context, first_runtime);
@@ -469,7 +470,7 @@ TEST_F(GraphEvaluatorTest, CanRecoverAfterDivisionFailureWithFullyRecomputedValu
     const auto ratio = graph.add(DivideNode{price, volume});
     const auto doubled = graph.add(AddNode{ratio, ratio});
     const auto plan = makeEvaluatorPlan(graph);
-    const GraphEvaluator evaluator{plan};
+    const GraphEvaluator evaluator{};
     GraphRuntimeState evaluator_runtime{plan};
     expectNodeError<std::domain_error>(evaluator, evaluator_runtime, StrategyContext{market, 0}, ratio);
     const auto result = evaluator.evaluate(StrategyContext{market, 1}, evaluator_runtime);

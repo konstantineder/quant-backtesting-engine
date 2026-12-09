@@ -1,4 +1,4 @@
-#include "strategy/time_series/compilation.hpp"
+#include "strategy/graph/time_series/compilation.hpp"
 #include <limits>
 #include <stdexcept>
 #include <string>

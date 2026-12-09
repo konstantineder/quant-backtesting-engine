@@ -1,5 +1,5 @@
-#include "strategy/time_series/ring_buffer.hpp"
-#include "strategy/runtime/observation.hpp"
+#include "strategy/graph/time_series/ring_buffer.hpp"
+#include "strategy/graph/scalar_value.hpp"
 #include <gtest/gtest.h>
 #include <iterator>
 #include <vector>

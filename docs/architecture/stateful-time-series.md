@@ -38,7 +38,7 @@ EMA, dynamische Fenstergrößen, generische Kernel-Registries und Compileroptimi
 | `CompiledStrategyGraph` | Nodes, Typen, Instrumentzuordnung, Output, Layout, Historienanforderungen | Gemeinsam nutzbarer, lesend zugänglicher Ausführungsplan |
 | `GraphRuntimeState` | Planbesitz, Parameter, Werte, Verfügbarkeit, Historien, Zeitfolge, Fehlerstatus | Sämtliche veränderlichen Daten eines Laufs |
 | `TimeSeriesRuntimeState` | Drei typisierte Zustandspools | Kapselt die operationsspezifischen Historien |
-| `GraphEvaluator` | Gemeinsamer unveränderlicher Plan | Führt den bestehenden flachen CompiledNode-Visitor aus |
+| `GraphEvaluator` | Kein eigener Zustand | Liest den Plan aus der Runtime; der flache Visitor delegiert an spezifische `evaluate_<node>`-Methoden |
 | `GraphStrategy` | Evaluator, Runtime und zuletzt emittiertes Target | Übersetzt gültige Ergebnisse in `StrategyDecision` |
 | `BacktestEngine` | Generische Portfolio-, Order- und Ausführungslogik | Verarbeitet weiterhin jede `StrategyPolicy` ohne Graph-Sonderpfad |
 
@@ -134,7 +134,7 @@ GraphStrategy strategy{plan, overrides};
 Die Konstruktion erfolgt in dieser Reihenfolge:
 
 1. `GraphStrategy` übernimmt den gemeinsam besessenen, unveränderlichen Plan.
-2. `GraphEvaluator(plan)` speichert ausschließlich diesen Plan.
+2. `GraphEvaluator{}` wird ohne Planbindung und ohne eigenen Zustand erzeugt.
 3. `GraphRuntimeState(plan, overrides)` wird erzeugt.
 4. Dessen `ParameterSet` kopiert Defaultwerte und validiert benannte Overrides.
 5. Der Verfügbarkeitsbuffer wird mit einem ungültigen Eintrag pro Node erzeugt.
@@ -145,7 +145,7 @@ Die Konstruktion erfolgt in dieser Reihenfolge:
 
 Auch SMA(1) und RollingStd(1, ddof=0) erhalten in dieser ersten Implementierung einen typisierten Zustand: Ihr Ergebnis ist ab der ersten verfügbaren Eingabe gültig, die Zeitfolgeprüfung gilt dennoch.
 
-Das geschieht vor dem ersten numerischen Schleifendurchlauf. Jeder Runtime-Zustand besitzt seine Buffer und Parameter selbst. Evaluator und Runtime halten den Plan am Leben; eine Runtime darf ausschließlich mit demselben kompilierten Planobjekt ausgewertet werden.
+Das geschieht vor dem ersten numerischen Schleifendurchlauf. Jeder Runtime-Zustand besitzt seine Buffer und Parameter selbst. Die Runtime hält ihren Plan am Leben. Der Evaluator liest diesen Plan bei jedem Aufruf aus der Runtime; derselbe Evaluator kann daher auch unterschiedliche kompilierte Graphen auswerten.
 
 Die Konfigurationswerte werden nicht pro Bar neu aufgelöst. Die Poolgrößen und Ringbufferkapazitäten bleiben unverändert.
 
@@ -170,11 +170,11 @@ evaluator.evaluate(context, runtime);
 Der Evaluator:
 
 1. Markiert alle aktuellen Ergebnisse als unverfügbar.
-2. Prüft die Planidentität.
+2. Liest den unveränderlichen Plan aus der übergebenen Runtime.
 3. Prüft, ob die Runtime nach einem früheren Fehler gesperrt ist.
 4. Prüft für zustandsbehaftete Pläne die unmittelbar aufeinanderfolgenden Bar-Indizes.
 5. Prüft Instrumentanzahl und -reihenfolge des Kontexts.
-6. Besucht jeden kompilierten Node genau einmal in topologischer Reihenfolge.
+6. Besucht jeden kompilierten Node genau einmal in topologischer Reihenfolge. Jeder Visitor-Zweig ruft die zugehörige private `evaluate_<node>`-Methode auf. Diese Methoden sind statisch, da sie keinen Evaluator-Zustand benötigen. Nur gemeinsam verwendete Hilfsfunktionen für numerische Konvertierung, Finite-Prüfung und Fehlerkontext bleiben im anonymen Namespace.
 7. Speichert nach erfolgreicher Berechnung Wert und Verfügbarkeit.
 8. Speichert nach vollständigem Erfolg den aktuellen Bar-Index.
 9. Liefert eine Sicht auf den Ergebnisbuffer.
@@ -283,16 +283,16 @@ Wichtig für spätere Z-Scores: Standardabweichung 0 ist gültig; eine direkte D
 |---|---|
 | `src/strategy/graph/nodes.hpp` | Symbolischer TimeSeriesNode |
 | `src/strategy/graph/compiled_nodes.hpp` | Konkrete kompilierte Zeitreihen-Nodes |
-| `src/strategy/time_series/compilation.*` | Setup-Hilfsfunktionen, Config-Dispatch und Historienberechnung |
-| `src/strategy/time_series/time_series_config.hpp` | Fachliche Konfigurationen |
-| `src/strategy/time_series/ring_buffer.hpp` | Generischer fester Speicher |
-| `src/strategy/time_series/lag.*` | Lag-Zustand, Validierung und Kernel |
-| `src/strategy/time_series/sma.*` | SMA-Zustand, Validierung und Kernel |
-| `src/strategy/time_series/rolling_std.*` | Varianzzustand, Validierung und Kernel |
-| `src/strategy/time_series/time_series_state_layout.hpp` | Unveränderlicher Initialisierungsbauplan |
-| `src/strategy/time_series/time_series_runtime_state.*` | Instanziierung der typisierten Pools |
-| `src/strategy/runtime/observation.hpp` | Observation und numerische Lese-/Schreibfunktionen |
-| `src/strategy/graph/graph_runtime_state.*` | Planbindung, Parameter, Buffer, Verfügbarkeit und Laufstatus |
+| `src/strategy/graph/time_series/compilation.*` | Setup-Hilfsfunktionen, Config-Dispatch und Historienberechnung |
+| `src/strategy/graph/time_series/time_series_config.hpp` | Fachliche Konfigurationen |
+| `src/strategy/graph/time_series/ring_buffer.hpp` | Generischer fester Speicher |
+| `src/strategy/graph/time_series/lag.*` | Lag-Zustand, Validierung und Kernel |
+| `src/strategy/graph/time_series/sma.*` | SMA-Zustand, Validierung und Kernel |
+| `src/strategy/graph/time_series/rolling_std.*` | Varianzzustand, Validierung und Kernel |
+| `src/strategy/graph/time_series/time_series_state_layout.hpp` | Unveränderlicher Initialisierungsbauplan |
+| `src/strategy/graph/time_series/time_series_runtime_state.*` | Instanziierung der typisierten Pools |
+| `src/strategy/graph/scalar_value.hpp` | ScalarValue und Observation (`std::optional<double>`) |
+| `src/strategy/graph/graph_runtime_state.*` | Planbindung, Parameter, Buffer, Verfügbarkeit, Laufstatus und numerische Lese-/Schreibfunktionen |
 | `src/strategy/graph/graph_evaluator.cpp` | Einziger Graph-Visitor und Fehlervertrag |
 | `src/strategy/graph_strategy.cpp` | Output- und Emissionslogik |
 

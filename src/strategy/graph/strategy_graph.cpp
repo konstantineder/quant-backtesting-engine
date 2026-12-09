@@ -1,5 +1,5 @@
 #include "strategy/graph/strategy_graph.hpp"
-#include "strategy/time_series/compilation.hpp"
+#include "strategy/graph/time_series/compilation.hpp"
 
 #include <algorithm>
 #include <cmath>

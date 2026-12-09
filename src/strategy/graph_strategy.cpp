@@ -29,7 +29,7 @@ static_assert(StrategyPolicy<GraphStrategy>);
 GraphStrategy::GraphStrategy(
     std::shared_ptr<const CompiledStrategyGraph> graph,
     std::span<const ParameterOverride> overrides
-) : graph_(std::move(graph)), evaluator_(graph_), runtime_(graph_, overrides) {}
+) : graph_(std::move(graph)), runtime_(graph_, overrides) {}
 
 StrategyDecision GraphStrategy::onBar(const StrategyContext& context) {
     // Evaluate eagerly even when emission is suppressed. A numerical failure

@@ -6,7 +6,7 @@
 #include "strategy/graph/parameter_id.hpp"
 #include <variant>
 #include <vector>
-#include "strategy/time_series/time_series_config.hpp"
+#include "strategy/graph/time_series/time_series_config.hpp"
 
 // Source node (no graph inputs)
 struct ConstantNode {
