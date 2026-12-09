@@ -62,8 +62,14 @@ Observation update(RollingStdState& state, Observation input) {
     // Tolerance depends on the central moment, never on mean^2 (large offsets).
     const auto tolerance = 64 * std::numeric_limits<long double>::epsilon() *
                            std::max<long double>(1, std::abs(previous_m2));
+    // When the final nonconstant observation leaves, cancellation can leave
+    // a tiny moment of either sign (or zero). Recompute on this transition
+    // to distinguish a constant window from a genuine small variance.
+    // Already constant/tiny-variance windows do not trigger this rebuild.
+    const bool cancellation = std::isfinite(state.m2) && std::abs(state.m2) <= tolerance &&
+                              previous_m2 > tolerance;
     if (std::isfinite(state.m2) && state.m2 < 0 && state.m2 >= -tolerance) state.m2 = 0;
-    if (!std::isfinite(state.mean) || !std::isfinite(state.m2) || state.m2 < 0 ||
+    if (cancellation || !std::isfinite(state.mean) || !std::isfinite(state.m2) || state.m2 < 0 ||
         time_series_detail::needsRebuild(state.updates_since_rebuild, state.buffer.capacity())) {
         rebuild(state);
         if (!std::isfinite(state.mean) || !std::isfinite(state.m2) || state.m2 < 0) {

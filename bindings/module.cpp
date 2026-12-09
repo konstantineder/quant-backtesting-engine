@@ -1,0 +1,7 @@
+#include "api.hpp"
+
+PYBIND11_MODULE(_backtesting, module) {
+    module.doc() = "Native symbolic strategy construction and C++ backtesting";
+    python_api::bindStrategy(module);
+    python_api::bindExecution(module);
+}

@@ -1,0 +1,14 @@
+{
+  "compiler": "Apple LLVM 17.0.0 (clang-1700.6.4.2)",
+  "build_type": "Release",
+  "batch": 100,
+  "samples": 7,
+  "warmup_samples": 1,
+  "bars_per_series": 1508,
+  "sizeof_compiled_node": 40,
+  "sizeof_observation": 16,
+  "example_plan_nodes": 36,
+  "example_plan_node_storage_bytes": 1440,
+  "example_runtime_history_payload_bytes": 3024,
+  "process_peak_rss_bytes": 9551872
+}

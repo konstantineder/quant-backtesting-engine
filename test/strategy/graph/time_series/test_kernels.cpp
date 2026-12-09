@@ -146,3 +146,22 @@ TEST(RollingStdKernelTest, NonRepresentableResultStillThrows) {
     (void)update(state,-max);
     EXPECT_THROW((void)update(state,max),std::overflow_error);
 }
+
+TEST(RollingStdKernelTest, TransitionToConstantWindowRecoversPositiveCancellationResidual) {
+    RollingStdState state{RollingStdConfig{5}};
+    for (double value : {100., 90., 88., 89., 95., 101., 110., 115., 113., 108., 102., 100., 99.}) {
+        (void)update(state, value);
+    }
+    for (int i = 0; i < 5; ++i) (void)update(state, 100.0);
+    const auto since_rebuild = state.updates_since_rebuild;
+    for (int i = 0; i < 20; ++i) EXPECT_EQ(update(state, 100.0), Observation{0.0});
+    EXPECT_EQ(state.updates_since_rebuild, since_rebuild + 20);
+    // Recovery must recompute a small genuine variance rather than clamp it.
+    RollingStdState small{RollingStdConfig{3}};
+    (void)update(small, 100.0); (void)update(small, 101.0); (void)update(small, 100.0);
+    (void)update(small, 100.0 + 1e-8);
+    const auto value = update(small, 100.0);
+    ASSERT_TRUE(value);
+    EXPECT_GT(*value, 0.0);
+    EXPECT_NEAR(*value, std::sqrt(2.0) * (100.0 + 1e-8 - 100.0) / 3.0, 1e-15);
+}

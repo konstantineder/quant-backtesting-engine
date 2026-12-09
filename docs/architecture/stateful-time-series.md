@@ -18,10 +18,15 @@ Diese Dokumentation beschreibt die implementierte native Architektur. TS-001.A w
 | J | Ja | Inkrementeller SMA mit vollständigen gültigen Fenstern und Aggregate-Recovery |
 | K | Ja | Rolling Standard Deviation mit `ddof`, zentrierten Momenten und Recovery |
 | L | Ja | Konservative Historienanforderungen je Node und für den vollständigen Output |
-| M | Offen | Native `Expression`-DSL; dafür fehlt zunächst die allgemeine Expression-/Ownership-Schicht |
-| N | Offen | pybind11, Python-API, Method-Chaining und Typ-Stubs |
-| O | Offen | Vollständige Mean-Reversion-Referenzstrategie, anschließend Python-Äquivalenz |
-| P | Offen | Durchsatz-, Speicher- und Parallelitätsbenchmarks; der Allokations-Regressionscheck ist bereits vorhanden |
+| M.1 | Ja | Native Expression-/Ownership-Schicht, GraphBuilder, Operatoren und Where |
+| M.2 | Ja | Expression-Funktionen für Lag, SMA, RollingStd und Returns |
+| N.1 | Ja | Optionales pybind11-Modul, native Expression-Bindings, Ownership, Literale und Typ-Stubs |
+| N.2 | Ja | Funktionale Python-Zeitreihen-API und Method-Chaining |
+| N.3 | Ja | Output-Definition, Kompilierung, Daten, Signale und native Ausführung mit GIL-Freigabe |
+| O.1 | Ja | Eigenständige native MeanReversionStrategy ohne Graph/DSL, analog zur nativen SMA-Strategie |
+| O.2 | Ja | In Python ausgeführte Vergleiche nativer Mean-Reversion-/SMA-Policies mit Python-Graphen auf synthetischen und echten Yahoo-Daten |
+| P.1 | Ja | Gemessene Kernel-, Graph-, Initialisierungs-, Speicher- und Backtest-Benchmarks mit Yahoo-Daten 2020–2025 |
+| P.2 | Offen | Gleichzeitige unabhängige Runtimes und Parallelitätsmessungen |
 
 EMA, dynamische Fenstergrößen, generische Kernel-Registries und Compileroptimierungen gehören nicht zu B–L.
 
@@ -306,4 +311,74 @@ Der separate CTest `TimeSeriesAllocationCheck` zählt operator-new-Allokationen 
 
 `HistoricalMarketData` verlangt weiterhin endliche, vollständige OHLCV-Daten. Missing-Observation-Tests verwenden direkte Observation-Kernels und durch Warm-up/Where entstehende unverfügbare Graphwerte. Fehlende Ausführungspreise, asynchrone Kalender und Datenprovider sind nicht implementiert.
 
-Der nächste fachliche Ausbau ist die native Expression-DSL (M), danach Python-Bindings (N). Die native Mean-Reversion-Referenz (O) kann vorher über die bestehende NodeId-API aufgebaut werden. Durchsatz- und Parallelitätsmessungen folgen unter P. EMA bleibt außerhalb dieses Epics.
+Die native/Python-DSL, Ausführungsschnittstelle und Mean-Reversion-Referenzen sind implementiert. P.1 liefert gemessene Release-Benchmarks auf sechs Jahren täglicher Yahoo-Finance-Daten. Als Nächstes bleibt P.2 für gleichzeitige Runtime-Auswertung und Parallelitätsmessungen. EMA bleibt außerhalb dieses Epics.
+
+
+## TS-001.M.1: Native Expression-DSL
+
+`strategy::dsl::GraphBuilder` erzeugt einen gemeinsamen `detail::GraphBuildState` mit einem bestehenden `StrategyGraph`. Jeder `Expression`-Handle hält diesen Zustand und seine graphlokale `NodeId`. Der Zustand enthält keine Expressions und bildet deshalb keinen Ownership-Zyklus. Expressions bleiben nach Zerstörung oder Verschieben des ursprünglichen Builders verwendbar. Builder sind nicht kopierbar; Kopien einer Expression referenzieren denselben Node.
+
+`constant`, `parameter` und `close` legen bestehende symbolische Nodes an. Die freien Operatoren für Arithmetik, Vergleiche, boolesche Verknüpfungen und `where` erzeugen weitere Nodes. `detail::ExpressionAccess` bündelt den privaten Zugriff, die Graphidentitätsprüfung und das Hinzufügen von Nodes. Unterschiedliche Bauzustände werden vor der Mutation abgelehnt. `where` prüft alle beteiligten Expressions, bevor skalare Zweige als Konstanten angelegt werden.
+
+Der kleine `detail::ScalarLiteral`-Adapter normalisiert bool, vorzeichenbehaftete Integer bis 64 Bit sowie float/double. Nur sein typabhängiger Konstruktor ist als Template im Header implementiert; die Operatorimplementierungen liegen in `expression.cpp`. Unsigned Integer und long double gehören zunächst nicht zur Literal-API.
+
+`graph()` erlaubt den bisherigen Weg für Output-Definition und Kompilierung. Diese Referenz ist geliehen; der Graph darf bei bestehenden Handles nicht ersetzt oder herausbewegt werden. Der Bauzustand ist nicht für konkurrierende Mutationen ausgelegt. Der Compiler kopiert seine unveränderliche Planrepräsentation weiterhin unabhängig vom Builder. Es entstehen beim Graphbau weder Runtime-Zustände noch numerische Ergebnisse. `Expression` besitzt keine implizite bool-Konvertierung. Typfehler bleiben Compilerfehler und numerische Fehler bleiben Evaluator-Exceptions.
+
+Zehn neue Tests decken Quellnodes, Literaltypen, sämtliche binären Operatoren mit Literalen auf beiden Seiten, Where-Varianten, graphübergreifende Ablehnung ohne Mutation, Lebensdauer nach Builder-Zerstörung, Node-Reallokation, Builder-Moves, verzögerte Fehler und die Äquivalenz zu einem manuell erzeugten Graphen ab.
+
+
+## TS-001.M.2: Zeitreihenfunktionen der nativen DSL
+
+`strategy/dsl/time_series.hpp` deklariert die freien Funktionen `lag(input, periods = 1)`, `sma(input, window)`, `rollingStd(input, window, ddof = 0)` und `returns(input, periods = 1)`. Alle Implementierungen liegen in `time_series.cpp`.
+
+Die ersten drei Funktionen delegieren über einen gemeinsamen `makeTimeSeries`-Helper an `detail::ExpressionAccess::timeSeries`. Der interne Zugriff ist nun in `expression_access.hpp` deklariert; seine Implementierungen bleiben in `expression.cpp`. Der Helper liest den gemeinsamen Bauzustand des Eingangs, ruft dessen `StrategyGraph::timeSeries` auf und erzeugt erst nach erfolgreicher Einfügung einen neuen Expression-Handle. Bestehende Konfigurationsvalidierung, Graphzugehörigkeit und Ownership werden wiederverwendet. Es entstehen keine kompilierten Nodes oder historischen Zustände beim DSL-Aufruf.
+
+`returns` setzt `input / lag(input, periods) - 1.0` zusammen. Ein ungültiger Lag-Zeitraum wird vor jeder Mutation abgelehnt. Der Compiler berechnet Historienanforderungen und spezialisierte Zustandsindizes wie bisher. Die Runtime propagiert Warm-up und fehlende Beobachtungen unverändert. Ein gültiger historischer Null-Divisor wirft weiterhin `std::domain_error`; der betroffene zustandsbehaftete Lauf wird gesperrt.
+
+Neun zusätzliche Tests prüfen Configs und Defaults, spezialisierte Kompilierung, Mutation bei ungültigen Configs, Returns-Komposition, mehrperiodige Returns, verschachtelte numerische Referenzen und manuelle Äquivalenz, Ownership, Typfehler, Warm-up/FLATTEN, fehlende Beobachtungen und den bisherigen Fehlervertrag. Historische Nullwerte werden über einen symbolischen Ausdruck erzeugt, da OHLC-Preise strikt positiv sein müssen.
+
+
+## TS-001.N bis P.1: Ergänzende Dokumentation
+
+[Python-API und Mean-Reversion](#native-strategien-und-python-vergleich) dokumentiert den optionalen Build, Bindings, Ownership, Datenkonvertierung, GIL-Freigabe, Laufzeit-Lebenszyklen, Ausgabehistorien und unabhängige Referenzen. [Benchmark-Runner](../../benchmarks/run.py) beschreibt den Yahoo-Download, das eingefrorene tägliche Datenmaterial, Prüfsummen, Messgrößen und Grenzen. Die [auf diesem Rechner gemessenen Ergebnisse](../../benchmarks/results/report.md) enthalten Durchsatz, Speichergrößen und Allokationszähler. Der Snapshot umfasst MSFT, AAPL und SPY vom 02.01.2020 bis 31.12.2025 mit jeweils 1.508 Beobachtungen.
+
+Der unabhängige numerische Referenzvergleich hat die RollingStd-Recovery für Übergänge von variablen auf konstante oder sehr kleine Varianz erweitert: Bei auslöschungsbedingt nahezu null werdendem Moment wird einmal neu gerechnet. Echte kleine Varianz bleibt erhalten, und bereits konstante Fenster behalten gewöhnliche O(1)-Updates. Exceptions und Gültigkeitsregeln bleiben unverändert. P.2 ist ausdrücklich noch offen.
+
+
+## Native Strategien und Python-Vergleich
+
+`MeanReversionStrategy` in `src/strategy/mean_reversion_strategy.*` ist eine eigenständige native StrategyPolicy, analog zu `SmaCrossoverStrategy`. Sie liest historische Schlusskurse direkt aus StrategyContext und berechnet Mittelwert und Populations-Z-Score in zwei zentrierten Durchläufen. Sie verwendet weder DSL noch StrategyGraph, Compiler, GraphRuntimeState oder Graph-Kernels. Der Aufwand ist O(window) pro auswertbarem Bar; als Signalzustand wird nur das letzte ausgegebene Target gespeichert.
+
+Konfiguration: InstrumentIndex, window >= 2 und endliche entry > exit >= 0. Warm-up, Nullvarianz und der Bereich zwischen Entry- und Exit-Bändern erzeugen HOLD. Bei Z < -entry wird +1 ausgegeben, bei Z > entry -1, innerhalb [-exit, exit] FLATTEN. Gleiche Targets werden unterdrückt; direkte Richtungswechsel sind erlaubt. Alle übrigen Instrument-Slots erhalten das Targetgewicht null.
+
+Beide nativen Klassen sind direkt über pybind verfügbar:
+
+```python
+native = bt.MeanReversionStrategy(instrument_index=0, window=20, entry=2.0, exit=0.5)
+sma = bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20)
+signals = native.signals(data)
+result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
+fresh = native.fresh_instance()
+```
+
+Instrumentindizes beziehen sich auf die Datenspalten. Konfigurationseigenschaften sind nur lesbar. Jeder Python-Aufruf von `signals` und `run` erzeugt über `freshInstance()` eine neue native Instanz. Native Policies und GraphStrategy verwenden dieselbe BacktestEngine und gemeinsame Ausführungs-/Replay-Helper; beide geben den GIL während nativer Arbeit frei. Die native Strategie wird dabei nicht in einen Graphen übersetzt.
+
+Die Python-Gegenstücke liegen in `examples/mean_reversion.py` und `examples/sma_crossover.py`. Die Gegenüberstellung liegt in `test/python/test_api.py` und `examples/compare_strategies.py`, nicht in einem C++-Mean-Reversion-Vergleichstest. Die frühere C++-Graph-Referenz und ihre Vergleichstests sind entfernt. Eine unabhängige reine Python-Referenz berechnet zusätzlich Statistik, Signale, Next-Bar-Fills, Kosten und Accounting. Die Checks vergleichen Signale, Fills, Cash, Positionen, Equity, realisierte/unrealisierte PnL und Metriken. Sie prüfen ebenfalls wiederholte Läufe, Indexierung und HOLD bei konstantem Fenster trotz bestehender Position.
+
+Native Strategien berechnen ihre Indikatoren als unabhängige historische Fensterberechnung; Graphen verwenden inkrementelle Zeitreihen-Kernels. Auf den geprüften synthetischen und Yahoo-Datensätzen sind die beobachtbaren Ergebnisse exakt gleich. Bitweise Gleichheit aller Zwischenwerte an beliebigen Gleitkomma-Schwellengrenzen wird nicht vorausgesetzt.
+
+Build und Vergleich:
+
+```sh
+python3.13 -m venv .venv-qbe
+.venv-qbe/bin/python -m pip install -r requirements-dev.lock
+cmake -S . -B build-python -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_PYTHON_BINDINGS=ON -DBUILD_BENCHMARKS=ON \
+  -DPython_EXECUTABLE="$PWD/.venv-qbe/bin/python"
+cmake --build build-python -j 4
+ctest --test-dir build-python --output-on-failure
+PYTHONPATH=build-python/python .venv-qbe/bin/python examples/compare_strategies.py \
+  --csv benchmarks/data/MSFT.csv --instrument MSFT
+```
+
+Der ausführbare Python-Vergleich prüft beide Strategiearten auf den eingefrorenen MSFT-Tagesdaten von 2020–2025. Seine Zusammenfassung liegt in [strategy_comparison.json](../../benchmarks/results/strategy_comparison.json). Das C++-Backtest-Benchmark misst weiterhin GraphStrategy; dessen Mean-Reversion-Graph wird lokal über die nativen symbolischen Nodes aufgebaut und repräsentiert nicht die eigenständige native Strategie. P.2 bleibt offen.

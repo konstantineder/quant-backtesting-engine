@@ -11,6 +11,10 @@ if(POLICY CMP0135)
 endif()
 
 add_library(trader STATIC
+    src/strategy/dsl/expression.cpp
+    src/strategy/dsl/graph_builder.cpp
+    src/strategy/dsl/time_series.cpp
+    src/strategy/mean_reversion_strategy.cpp
     src/market_data/market_data.cpp
     src/instrument/instrument_registry.cpp
     src/pricing_engine/pricer.cpp
@@ -39,7 +43,6 @@ add_library(trader STATIC
     src/strategy/graph/time_series/rolling_std.cpp
     src/strategy/graph/time_series/time_series_runtime_state.cpp
     src/strategy/graph/time_series/compilation.cpp
-    src/strategy/graph_strategy.cpp
     src/strategy/graph_strategy.cpp
 )
 
@@ -81,6 +84,9 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(googletest)
 
     add_executable(portfolio_tests
+        test/strategy/dsl/test_expression.cpp
+        test/strategy/dsl/test_graph_builder.cpp
+        test/strategy/dsl/test_time_series.cpp
         test/strategy/graph/test_strategy_graph.cpp
         test/strategy/graph/test_graph_compiler.cpp
         test/strategy/graph/test_compiled_strategy_graph.cpp
@@ -134,4 +140,39 @@ if(BUILD_TESTING)
 
     include(GoogleTest)
     gtest_discover_tests(portfolio_tests)
+endif()
+
+
+option(BUILD_PYTHON_BINDINGS "Build the optional backtesting Python package" ON)
+option(BUILD_BENCHMARKS "Build offline time-series benchmarks" OFF)
+
+if(BUILD_PYTHON_BINDINGS)
+    find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
+    execute_process(COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
+        OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE pybind11_status)
+    if(NOT pybind11_status EQUAL 0)
+        message(FATAL_ERROR "Install pybind11 into the selected Python environment")
+    endif()
+    find_package(pybind11 CONFIG REQUIRED)
+    set_target_properties(trader PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    pybind11_add_module(_backtesting bindings/module.cpp bindings/strategy.cpp bindings/execution.cpp)
+    target_link_libraries(_backtesting PRIVATE trader)
+    set_target_properties(_backtesting PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
+    configure_file(python/backtesting/__init__.py python/backtesting/__init__.py COPYONLY)
+    configure_file(python/backtesting/__init__.pyi python/backtesting/__init__.pyi COPYONLY)
+    configure_file(python/backtesting/py.typed python/backtesting/py.typed COPYONLY)
+    install(TARGETS _backtesting LIBRARY DESTINATION backtesting)
+    install(FILES python/backtesting/__init__.py python/backtesting/__init__.pyi python/backtesting/py.typed DESTINATION backtesting)
+    if(BUILD_TESTING)
+        add_test(NAME PythonAPI COMMAND "${Python_EXECUTABLE}" -m pytest -q "${CMAKE_CURRENT_SOURCE_DIR}/test/python")
+        set_tests_properties(PythonAPI PROPERTIES ENVIRONMENT "PYTHONPATH=${CMAKE_BINARY_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/examples")
+    endif()
+endif()
+
+if(BUILD_BENCHMARKS)
+    add_executable(time_series_benchmark benchmarks/time_series_benchmark.cpp)
+    target_link_libraries(time_series_benchmark PRIVATE trader)
+    target_compile_definitions(time_series_benchmark PRIVATE QBE_BENCHMARK_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
 endif()

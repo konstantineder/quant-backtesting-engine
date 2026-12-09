@@ -1,0 +1,390 @@
+import datetime as dt
+import gc
+import math
+from pathlib import Path
+import threading
+import time
+
+import numpy as np
+import pytest
+import backtesting as bt
+from mean_reversion import mean_reversion, zscore
+
+
+def market(prices, *, ids=("AAPL",), opens=None):
+    close = np.asarray(prices, dtype=float)
+    opening = close.copy() if opens is None else np.asarray(opens, dtype=float)
+    dates = [(dt.date(2024, 1, 1) + dt.timedelta(days=i)).isoformat() for i in range(len(close))]
+    return bt.HistoricalMarketData(dates, list(ids), opening, np.maximum(opening, close),
+                                   np.minimum(opening, close), close, np.ones_like(close) * 1000000)
+
+
+def plan(graph, expression, ids=("AAPL",)):
+    graph.set_output({ids[0]: expression})
+    return graph.compile(list(ids))
+
+
+def test_literal_types_parameter_types_and_overflow():
+    graph = bt.GraphBuilder()
+    integer = graph.constant(2)
+    real = graph.constant(2.0)
+    flag = graph.constant(True)
+    parameter = graph.parameter("window", default=5)
+    compiled = plan(graph, integer)
+    row = compiled.evaluate(market([100]), overrides={"window": 7})[0]
+    assert type(row[integer.node_id]) is int
+    assert type(row[real.node_id]) is float
+    assert type(row[flag.node_id]) is bool
+    assert row[parameter.node_id] == 7
+    with pytest.raises(ValueError):
+        compiled.evaluate(market([100]), overrides={"window": 7.0})
+    with pytest.raises(OverflowError):
+        graph.constant(2**80)
+    with pytest.raises(TypeError):
+        graph.constant("2")
+
+
+def test_operators_and_reflected_operands():
+    graph = bt.GraphBuilder()
+    x = graph.constant(2.0)
+    flag = graph.constant(True)
+    expressions = [x + 3, 3 + x, x - 3, 3 - x, x * 3, 3 * x, x / 4, 4 / x,
+                   x == 2, 2 == x, x != 3, 3 != x, x < 3, 1 < x, x <= 2, 3 <= x,
+                   x > 1, 3 > x, x >= 3, 2 >= x, flag & False, False & flag,
+                   flag | False, False | flag, ~flag, -x, flag.where(1, 2.0)]
+    expected = [5., 5., -1., 1., 6., 6., .5, 2., True, True, True, True, True, True,
+                True, False, True, True, False, True, False, False, True, True, False, -2., 1.]
+    row = plan(graph, x).evaluate(market([100]))[0]
+    assert [row[e.node_id] for e in expressions] == expected
+    with pytest.raises(TypeError, match="truth value"):
+        bool(x)
+
+
+def test_cross_graph_rejection_does_not_mutate_and_output_checks_ownership():
+    a, b = bt.GraphBuilder(), bt.GraphBuilder()
+    x, y = a.constant(1.0), b.constant(2.0)
+    condition = x > 0
+    before = a.num_nodes, b.num_nodes
+    with pytest.raises(ValueError):
+        x + y
+    with pytest.raises(ValueError):
+        bt.where(condition, y, 0)
+    with pytest.raises(ValueError):
+        condition.where(0, y)
+    with pytest.raises(ValueError):
+        a.set_output({"AAPL": y})
+    assert (a.num_nodes, b.num_nodes) == before
+    a.set_output({"AAPL": x})
+    with pytest.raises(ValueError):
+        a.set_output({"AAPL": x}, emit_when=y)
+    assert a.compile(["AAPL"]).signals(market([100])) == [[1.0]]
+
+
+@pytest.mark.parametrize("name,args,kwargs", [
+    ("lag", (), {"periods": 2}), ("sma", (3,), {}),
+    ("rolling_std", (3,), {"ddof": 1}), ("returns", (), {"periods": 1}),
+])
+def test_functional_and_method_time_series_equivalence(name, args, kwargs):
+    graph = bt.GraphBuilder()
+    price = graph.close("AAPL")
+    functional = getattr(bt, name)(price, *args, **kwargs)
+    method = getattr(price, name)(*args, **kwargs)
+    compiled = plan(graph, functional)
+    for row in compiled.evaluate(market([100, 102, 106, 104, 110])):
+        assert row[functional.node_id] == row[method.node_id]
+
+
+def test_defaults_nested_indicators_and_lifetime():
+    graph = bt.GraphBuilder()
+    price = graph.close("AAPL")
+    previous = price.lag()
+    smoothed = bt.sma(price.returns(), window=2)
+    z = zscore(price, window=3)
+    compiled = plan(graph, smoothed)
+    del graph
+    gc.collect()
+    # The expression still owns the original builder state.
+    extra = price.sma(2) + previous
+    assert isinstance(extra, bt.Expression)
+    values = compiled.evaluate(market([100, 102, 106, 104]))
+    assert values[0][previous.node_id] is None
+    assert values[1][previous.node_id] == 100
+    assert values[1][smoothed.node_id] is None
+    assert values[2][smoothed.node_id] == pytest.approx(((102 / 100 - 1) + (106 / 102 - 1)) / 2)
+    assert values[2][z.node_id] == pytest.approx((106 - np.mean([100, 102, 106])) / np.std([100, 102, 106]))
+    assert compiled.num_nodes <= extra.node_id
+
+
+def test_config_and_numerical_errors_keep_existing_contract():
+    graph = bt.GraphBuilder()
+    price = graph.close("AAPL")
+    before = graph.num_nodes
+    for operation in (lambda: price.lag(0), lambda: price.sma(0),
+                      lambda: price.rolling_std(2, ddof=2), lambda: price.returns(0)):
+        with pytest.raises(ValueError):
+            operation()
+        assert graph.num_nodes == before
+    raw = zscore(price, 3)
+    compiled = plan(graph, raw)
+    # Raw division retains its exception semantics; protected strategies HOLD.
+    with pytest.raises(ValueError, match="Division by zero"):
+        compiled.evaluate(market([100, 100, 100]))
+    with pytest.raises(ValueError, match="Division by zero"):
+        compiled.evaluate(market([100, 100, 100]))
+    assert compiled.evaluate(market([100, 102, 104]))[2][raw.node_id] is not None
+
+
+def test_market_data_copies_inputs_validates_shape_dates_and_alignment():
+    prices = np.array([100., 101.])
+    data = market(prices)
+    prices[:] = 0
+    graph = bt.GraphBuilder()
+    price = graph.close("AAPL")
+    compiled = plan(graph, price)
+    assert compiled.evaluate(data)[0][price.node_id] == 100
+    with pytest.raises(ValueError):
+        compiled.evaluate(market([100], ids=("MSFT",)))
+    with pytest.raises(ValueError):
+        bt.HistoricalMarketData(["2024-02-30"], ["AAPL"], [100], [100], [100], [100], [1])
+    with pytest.raises(ValueError):
+        bt.HistoricalMarketData(["2024-01-01"], ["AAPL"], [100, 101], [100], [100], [100], [1])
+    with pytest.raises(ValueError):
+        market([math.nan])
+
+
+def test_multi_instrument_output_order_quantities_and_cash_constraints():
+    graph = bt.GraphBuilder()
+    # Reverse declaration order relative to universe column order.
+    graph.set_output({"MSFT": graph.constant(3), "AAPL": graph.constant(-2)}, target_kind=bt.TargetKind.QUANTITIES)
+    compiled = graph.compile(["AAPL", "MSFT"])
+    data = market([[100, 200], [101, 201], [102, 202]], ids=("AAPL", "MSFT"))
+    assert compiled.signals(data) == [[-2.0, 3.0], None, None]
+    result = compiled.run(data)
+    assert result.position_history[-1] == [-2., 3.]
+    assert all(fill.bar_index == 1 for fill in result.fills)
+    assert compiled.run(data, trading_constraint_mode=bt.TradingConstraintMode.CASH_ONLY).num_rejections == 1
+
+
+def test_mean_reversion_native_python_equivalence_and_repeated_runs():
+    prices = [100,100,100,100,100,90,88,89,95,101,110,115,113,108,102,100,
+              99,100,100,100,100,100,95,105,95,105,100,100,100,100,100]
+    data = market(prices, opens=np.asarray(prices) + .25)
+    python = mean_reversion("AAPL", window=5, entry=1.2, exit=.4)
+    native = bt.MeanReversionStrategy(instrument_index=0, window=5, entry=1.2, exit=.4)
+    assert python.signals(data) == native.signals(data)
+    signals = python.signals(data)
+    assert signals[:5] == [None] * 5
+    assert [signal[0] for signal in signals if signal] == [1, -1, 0, 1, 0, 1, -1, 0]
+    result = python.run(data, commission_bps=2, slippage_bps=3)
+    reference = native.run(data, commission_bps=2, slippage_bps=3)
+    repeated = python.run(data, commission_bps=2, slippage_bps=3)
+    for field in ("equity_curve", "position_history", "cash_history", "realized_pnl_history", "unrealized_pnl_history"):
+        np.testing.assert_array_equal(getattr(result, field), getattr(reference, field))
+        np.testing.assert_array_equal(getattr(result, field), getattr(repeated, field))
+    fills = lambda r: [(f.order_id, f.instrument, f.quantity, f.price, f.fee, f.bar_index, f.date) for f in r.fills]
+    assert fills(result) == fills(reference) == fills(repeated)
+    assert result.fills[0].bar_index == 6
+    assert result.fills[0].price == pytest.approx((prices[6] + .25) * 1.0003)
+    assert result.final_valuation.net_pnl == pytest.approx(result.equity_curve[-1] - 100000)
+    assert result.final_valuation.total_fees == pytest.approx(sum(fill.fee for fill in result.fills))
+    assert result.metrics.num_bars == len(prices)
+
+
+def test_zero_variance_protection_and_no_python_runtime_callbacks():
+    calls = []
+    def indicator(price):
+        calls.append("build")
+        return price.sma(3)
+    graph = bt.GraphBuilder()
+    expression = indicator(graph.close("AAPL"))
+    compiled = plan(graph, expression)
+    del indicator, expression, graph
+    gc.collect()
+    compiled.run(market([100] * 10))
+    compiled.run(market([101] * 10))
+    assert calls == ["build"]
+    protected = mean_reversion(window=5, entry=1.2, exit=.4)
+    result = protected.run(market([100] * 20))
+    assert not result.fills
+    assert result.equity_curve == [100000.] * 20
+    assert protected.signals(market([100] * 20)) == [None] * 20
+
+
+@pytest.mark.parametrize("kind", ["graph", "mean_reversion", "sma"])
+def test_native_calls_release_gil(kind):
+    # A worker samples during a single long native call. A long Python switch
+    # interval prevents passing solely through Python scheduling before entry.
+    import sys
+    compiled = (mean_reversion(window=20) if kind == "graph" else
+                bt.MeanReversionStrategy(instrument_index=0, window=20) if kind == "mean_reversion" else
+                bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20))
+    data = market([100 + (i % 31) for i in range(50000)])
+    start, stop = threading.Event(), threading.Event()
+    stamps = []
+    def worker():
+        start.wait()
+        while not stop.is_set():
+            stamps.append(time.perf_counter())
+            time.sleep(.001)
+    thread = threading.Thread(target=worker)
+    thread.start()
+    previous = sys.getswitchinterval()
+    try:
+        sys.setswitchinterval(10)
+        before = time.perf_counter()
+        start.set()
+        compiled.run(data)
+        after = time.perf_counter()
+    finally:
+        stop.set()
+        thread.join()
+        sys.setswitchinterval(previous)
+    assert any(before < stamp < after for stamp in stamps)
+
+
+def test_frozen_yahoo_daily_data_native_strategies_match_python_graphs():
+    import csv
+    import hashlib
+    import json
+    directory = Path(__file__).resolve().parents[2] / "benchmarks/data"
+    manifest = json.loads((directory / "manifest.json").read_text())
+    metadata = next(entry for entry in manifest["datasets"] if entry["ticker"] == "MSFT")
+    path = directory / metadata["file"]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == metadata["sha256"]
+    with path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    fields = {name.lower(): [float(row[name]) for row in rows] for name in ("Open", "High", "Low", "Close", "Volume")}
+    data = bt.HistoricalMarketData([row["Date"] for row in rows], ["MSFT"], **fields)
+    native = bt.MeanReversionStrategy(instrument_index=0).run(data, commission_bps=1, slippage_bps=2)
+    python = mean_reversion("MSFT").run(data, commission_bps=1, slippage_bps=2)
+    assert len(rows) == metadata["rows"] >= 1200
+    assert (dt.date.fromisoformat(rows[-1]["Date"]) - dt.date.fromisoformat(rows[0]["Date"])).days >= 1825
+    assert native.equity_curve == python.equity_curve
+    assert native.cash_history == python.cash_history
+    assert native.position_history == python.position_history
+    assert [(f.quantity, f.price, f.fee, f.bar_index) for f in native.fills] == [
+        (f.quantity, f.price, f.fee, f.bar_index) for f in python.fills]
+    from compare_strategies import assert_equivalent
+    from sma_crossover import sma_crossover
+    assert_equivalent(bt.MeanReversionStrategy(0), mean_reversion("MSFT"), data,
+                      commission_bps=1, slippage_bps=2)
+    assert_equivalent(bt.SmaCrossoverStrategy(0, 5, 20), sma_crossover("MSFT"), data,
+                      commission_bps=1, slippage_bps=2)
+
+
+def reference_accounting(prices, *, window=5, entry=1.2, exit=.4):
+    """Independent batch-statistics, next-bar-fill and average-cost reference."""
+    import statistics
+    cash, quantity, average, realized, fees, pending = 100000., 0., 0., 0., 0., 0.
+    previous = None
+    history = {name: [] for name in ("equity_curve", "cash_history", "position_history", "realized_pnl_history", "unrealized_pnl_history")}
+    fills, signals = [], []
+    for bar, close in enumerate(prices):
+        if pending:
+            execution = (close + .25) * (1.0003 if pending > 0 else .9997)
+            fee = abs(pending) * execution * .0002
+            fills.append((bar, pending, execution, fee))
+            following = quantity + pending
+            if quantity == 0 or quantity * pending > 0:
+                average = (abs(quantity) * average + abs(pending) * execution) / (abs(quantity) + abs(pending))
+            else:
+                realized += min(abs(quantity), abs(pending)) * (execution - average) * (1 if quantity > 0 else -1)
+                if quantity * following < 0:
+                    average = execution
+                elif following == 0:
+                    average = 0.
+            cash -= pending * execution + fee
+            quantity = following
+            fees += fee
+            pending = 0.
+        equity = cash + quantity * close
+        history["equity_curve"].append(equity)
+        history["cash_history"].append(cash)
+        history["position_history"].append([quantity])
+        history["realized_pnl_history"].append(realized)
+        history["unrealized_pnl_history"].append(quantity * (close - average))
+        target = None
+        if bar >= window - 1:
+            samples = prices[bar - window + 1:bar + 1]
+            deviation = statistics.pstdev(samples)
+            if deviation:
+                z = (close - statistics.mean(samples)) / deviation
+                target = 1. if z < -entry else -1. if z > entry else 0. if -exit <= z <= exit else None
+        if target is not None and target != previous:
+            desired = target * equity / close
+            if abs(desired - quantity) > 1e-12 * max(1., abs(desired)):
+                pending = desired - quantity
+            previous = target
+            signals.append([target])
+        else:
+            signals.append(None)
+    return history, fills, signals, fees
+
+
+def test_native_and_graph_mean_reversion_against_python_accounting_reference():
+    from compare_strategies import assert_equivalent
+    prices = [100,100,100,100,100,90,88,89,95,101,110,115,113,108,102,100,
+              99,100,100,100,100,100,95,105,95,105,100,100,100,100,100]
+    data = market(prices, opens=np.asarray(prices) + .25)
+    native = bt.MeanReversionStrategy(0, 5, 1.2, .4)
+    graph = mean_reversion(window=5, entry=1.2, exit=.4)
+    result = assert_equivalent(native, graph, data, commission_bps=2, slippage_bps=3)
+    histories, fills, signals, fees = reference_accounting(prices)
+    assert native.signals(data) == graph.signals(data) == signals
+    for field, expected in histories.items():
+        np.testing.assert_allclose(getattr(result, field), expected, atol=1e-7, rtol=1e-12)
+    np.testing.assert_allclose([(f.bar_index, f.quantity, f.price, f.fee) for f in result.fills], fills, atol=1e-8, rtol=1e-12)
+    assert result.final_valuation.total_fees == pytest.approx(fees)
+
+
+def test_native_strategy_configuration_fresh_instances_and_validation():
+    native = bt.MeanReversionStrategy(0, 5, 1.2, .4)
+    assert (native.instrument_index, native.window, native.entry, native.exit) == (0, 5, 1.2, .4)
+    fresh = native.fresh_instance()
+    assert (fresh.instrument_index, fresh.window, fresh.entry, fresh.exit) == (0, 5, 1.2, .4)
+    sma = bt.SmaCrossoverStrategy(0, 2, 5)
+    assert (sma.instrument_index, sma.short_window, sma.long_window) == (0, 2, 5)
+    assert sma.fresh_instance().long_window == 5
+    for strategy in (native, sma):
+        data = market([100, 100, 100, 100, 100, 90, 110, 100])
+        assert strategy.signals(data) == strategy.signals(data)
+        assert strategy.run(data).equity_curve == strategy.run(data).equity_curve
+        assert strategy.run(data).equity_curve == strategy.fresh_instance().run(data).equity_curve
+    for kwargs in ({"window": 1}, {"entry": .5, "exit": .5}, {"exit": -1}, {"entry": math.nan}, {"exit": math.inf}):
+        with pytest.raises(ValueError):
+            bt.MeanReversionStrategy(**kwargs)
+    for windows in ((0, 5), (5, 5), (6, 5)):
+        with pytest.raises(ValueError):
+            bt.SmaCrossoverStrategy(0, *windows)
+    for strategy in (bt.MeanReversionStrategy(1), bt.SmaCrossoverStrategy(1, 2, 5)):
+        with pytest.raises(IndexError):
+            strategy.signals(market([100]))
+    with pytest.raises(AttributeError):
+        native.window = 2
+
+
+def test_constant_window_holds_an_existing_native_and_graph_position():
+    from compare_strategies import assert_equivalent
+    prices = [100] * 5 + [90] * 9
+    data = market(prices)
+    native = bt.MeanReversionStrategy(0, 5, 1.2, .4)
+    graph = mean_reversion(window=5, entry=1.2, exit=.4)
+    result = assert_equivalent(native, graph, data)
+    assert native.signals(data) == [None] * 5 + [[1.0]] + [None] * 8
+    assert len(result.fills) == 1
+    assert result.position_history[-1][0] > 0
+
+
+def test_native_sma_matches_python_graph_in_python():
+    from compare_strategies import assert_equivalent
+    from sma_crossover import sma_crossover
+    data = market([100, 100, 100, 100, 100, 105, 110, 100, 90, 85, 100, 110])
+    native = bt.SmaCrossoverStrategy(0, 2, 5)
+    graph = sma_crossover(short_window=2, long_window=5)
+    result = assert_equivalent(native, graph, data, commission_bps=2, slippage_bps=3)
+    assert native.signals(data)[:5] == [None, None, None, None, [0.0]]
+    assert result.fills
+    # The native dense index selects the second column and emits complete targets.
+    two_columns = market([[100, 100], [100, 102], [100, 104], [100, 106]], ids=("MSFT", "AAPL"))
+    indexed = bt.SmaCrossoverStrategy(1, 1, 3)
+    assert indexed.signals(two_columns)[2] == [0.0, 1.0]

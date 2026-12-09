@@ -8,9 +8,9 @@
 
 This project provides a quantitative research engine built around explicit trading semantics: strategies observe completed bars, submit portfolio targets, and trade at the next bar's open at the earliest. Execution, settlement, valuation, and reporting are separate components, making their assumptions inspectable and testable.
 
-Native C++ strategies use concept-based interfaces. A second strategy path is under development: declarative computational graphs that compile into an owning, read-only execution plan with validated types and resolved instrument indices.
+Native C++ strategies use concept-based interfaces. Declarative computational graphs provide a second strategy path, compiling into an owning, read-only execution plan with validated types and resolved instrument indices. Graphs can be defined through native C++ expressions or the optional Python API.
 
-**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Lag, incremental SMA, and rolling standard deviation are implemented. Python strategy definitions and parallel batch execution are planned.
+**Current status:** native and graph-based strategies run through the same backtesting interface. Graph compilation, per-bar evaluation, target generation, and emission policies are implemented. Lag, incremental SMA, and rolling standard deviation are implemented. Native and Python expression DSLs, Python-driven execution, and standalone native mean-reversion/SMA strategies with comparisons against Python-built graphs are implemented. Offline benchmarks use six years of Yahoo Finance daily data. Parallel batch execution remains planned.
 
 ---
 
@@ -134,7 +134,51 @@ Here `compiled_graph` is a `std::shared_ptr<const CompiledStrategyGraph>`. The e
 
 ---
 
+## Native Expression DSL
+
+```cpp
+#include "strategy/dsl/graph_builder.hpp"
+
+using namespace strategy::dsl;
+
+GraphBuilder builder;
+const auto price = builder.close(InstrumentId{"AAPL"});
+const auto threshold = builder.parameter({"threshold", 100.0});
+const auto active = price > threshold;
+const auto weight = where(active, 1.0, 0.0);
+
+builder.graph().setOutputDefinition({
+    TargetKind::WEIGHTS,
+    {{InstrumentId{"AAPL"}, weight.nodeId()}},
+    std::nullopt,
+    EmissionMode::ON_CHANGE
+});
+const auto plan = GraphCompiler::compile(builder.graph(), universe);
+```
+
+An `Expression` holds a node ID and shared ownership of the construction graph; it does not hold a computed result. Expressions remain usable after the builder is destroyed. Operators build ordinary symbolic nodes: arithmetic, all six comparisons, eager `&`/`|`, `!`, and `where`. Signed integers up to 64 bits, `bool`, `float`, and `double` are supported as literal operands on either side; integer and boolean literals preserve their scalar types. Expressions have no implicit conversion to C++ `bool`.
+
+Combining expressions from different builders throws `std::invalid_argument` before adding nodes, including scalar branches in `where`. Type validation remains in the compiler and numerical errors remain in evaluation. Builders are movable and noncopyable; building through a shared construction state requires external synchronization. The borrowed `graph()` reference supports existing output and compilation APIs; do not replace or move out that graph while expressions refer to it. Compiled plans remain independent of further builder changes. Time-series expression functions are available through `strategy/dsl/time_series.hpp`; the existing NodeId time-series API remains available.
+
+---
+
 ## Stateful Time-Series Execution
+
+Expression DSL:
+
+```cpp
+#include "strategy/dsl/time_series.hpp"
+
+const auto previous = lag(price);                  // default: 1 bar
+const auto mean = sma(price, 20);
+const auto volatility = rollingStd(price, 20, 1);   // sample std
+const auto daily_return = returns(price);          // price / lag(price) - 1.0
+const auto smoothed_return = sma(returns(price), 20);
+```
+
+These functions build symbolic nodes in the input expression's graph. Configuration errors are rejected before graph mutation. `returns` is a composition of existing operations; it introduces no special node or numerical kernel. Warm-up, unavailable observations and numerical exceptions retain their existing semantics, including division by a valid historical zero.
+
+The original NodeId API remains available:
 
 ```cpp
 const auto previous = graph.lag(price, 1);
@@ -147,6 +191,39 @@ The builder creates generic symbolic `TimeSeriesNode` definitions. The existing 
 Every node is evaluated in topological order, including stateful nodes in unselected branches and while signal emission is suppressed. Missing observations occupy bar positions; rolling statistics require a complete valid window. `Where` requires only the selected branch to be available. Static history metadata never replaces runtime validity or skips warm-up evaluation.
 
 The first successful stateful evaluation establishes the start; subsequent bar indices must be consecutive. For a new run, construct a fresh strategy instance. Expected unavailability is separate from numerical errors, which retain their existing exceptions. The complete implementation roadmap, object lifetimes, function call sequence, numerical conventions and failure contract are documented in [TS-001.B–L: architecture and execution lifecycle](docs/architecture/stateful-time-series.md).
+
+---
+
+## Python API and Measured Performance
+
+The optional pybind11 package exposes `GraphBuilder`, native `Expression` operators, functional and method-style time-series operations, output definitions, compilation, diagnostic evaluation, signals and complete backtests. Numerical calls release the GIL after converting Python arguments and execute entirely in C++.
+
+```python
+import backtesting as bt
+
+graph = bt.GraphBuilder()
+price = graph.close("MSFT")
+mean = price.sma(20)
+weight = bt.where(price < mean, 1.0, 0.0)
+graph.set_output({"MSFT": weight})
+strategy = graph.compile(["MSFT"])
+result = strategy.run(data, commission_bps=1.0, slippage_bps=2.0)
+```
+
+Standalone native strategies are exposed as C++ policies, with no graph construction:
+
+```python
+native = bt.MeanReversionStrategy(instrument_index=0, window=20, entry=2.0, exit=0.5)
+sma = bt.SmaCrossoverStrategy(instrument_index=0, short_window=5, long_window=20)
+native_result = native.run(data, commission_bps=1.0, slippage_bps=2.0)
+sma_result = sma.run(data)
+```
+
+Comparisons against independently built Python graphs run in Python, in `test/python/test_api.py` and the executable `examples/compare_strategies.py`. Each native `signals`/`run` call reconstructs a fresh instance, and native work releases the GIL.
+
+Build instructions, data shapes, execution scope, GIL handling and the protected mean-reversion reference are documented in [Python API and mean reversion](docs/architecture/stateful-time-series.md#native-strategien-und-python-vergleich). Type stubs are shipped with the module. The default C++ build remains independent of Python.
+
+[TS-001.P.1 benchmark runner](benchmarks/run.py) use real Yahoo Finance OHLCV for MSFT, AAPL and SPY, with 1,508 daily bars each from 2020-01-02 through 2025-12-31. The frozen CSVs and SHA-256 manifest support offline reproduction. [Actual measured results](benchmarks/results/report.md) cover kernels, rebuilds, graph/nested/multi-instrument evaluation, runtime initialization, compilation and full native backtests. Parallel scaling remains outside P.1.
 
 ---
 
@@ -274,7 +351,11 @@ Tests use explicit expected values to check financial behaviour. Performance ben
 - [ ] EMA and further indicators.
 - [x] `GraphStrategy` integration with native/graph equivalence tests.
 - [ ] Common-subexpression deduplication and further compiler optimizations.
-- [ ] Declarative Python API through pybind11, with evaluation remaining in C++.
+- [x] Native expression DSL with graph ownership, scalar operators and conditional expressions.
+- [x] Native time-series expression functions (TS-001.M.2).
+- [x] Declarative Python API through pybind11, with evaluation remaining in C++.
+- [x] Standalone native mean reversion and SMA exposed in Python; graph equivalence and accounting comparisons run in Python.
 - [ ] Parallel batch execution with shared immutable plans and worker-local state.
-- [ ] Throughput, memory, and parallel-scaling benchmarks.
+- [x] Throughput and memory benchmarks on frozen Yahoo Finance daily data (2020–2025).
+- [ ] Concurrent-runtime tests and parallel-scaling benchmarks (TS-001.P.2).
 
