@@ -1,0 +1,54 @@
+# Native pybind classes use pybind11_builtins.pybind11_type. Allow only the
+# class-level metaclass mismatch, never missing public attributes or methods.
+backtesting\._backtesting\.AccountEvent
+backtesting\._backtesting\.AccountEventLog
+backtesting\._backtesting\.AccountEventType
+backtesting\._backtesting\.AccountValuation
+backtesting\._backtesting\.BacktestConfig
+backtesting\._backtesting\.BacktestEngine
+backtesting\._backtesting\.BacktestResult
+backtesting\._backtesting\.Bar
+backtesting\._backtesting\.CompiledStrategy
+backtesting\._backtesting\.DividendPayment
+backtesting\._backtesting\.EmissionMode
+backtesting\._backtesting\.ExecutionLog
+backtesting\._backtesting\.ExecutionModel
+backtesting\._backtesting\.Expression
+backtesting\._backtesting\.Fill
+backtesting\._backtesting\.FinancingConfig
+backtesting\._backtesting\.GraphBuilder
+backtesting\._backtesting\.GraphStrategy
+backtesting\._backtesting\.HistoricalMarketData
+backtesting\._backtesting\.InstrumentRegistry
+backtesting\._backtesting\.InstrumentUniverse
+backtesting\._backtesting\.MeanReversionStrategy
+backtesting\._backtesting\.OrderRejection
+backtesting\._backtesting\.OrderRejectionReason
+backtesting\._backtesting\.OrderSide
+backtesting\._backtesting\.PerformanceMetrics
+backtesting\._backtesting\.PortfolioRisk
+backtesting\._backtesting\.SmaCrossoverStrategy
+backtesting\._backtesting\.StrategyContext
+backtesting\._backtesting\.TargetWeights
+backtesting\._backtesting\.TargetQuantities
+backtesting\._backtesting\.TargetKind
+backtesting\._backtesting\.TradingActivitySnapshot
+backtesting\._backtesting\.TradingConstraintMode
+
+# C++-created output/handle types have no public constructor. pybind supplies
+# a generic failing __init__(*args, **kwargs); do not advertise it as a valid
+# Python constructor merely to satisfy stubtest's signature comparison.
+backtesting\._backtesting\.AccountEvent\.__init__
+backtesting\._backtesting\.AccountEventLog\.__init__
+backtesting\._backtesting\.AccountValuation\.__init__
+backtesting\._backtesting\.BacktestResult\.__init__
+backtesting\._backtesting\.Bar\.__init__
+backtesting\._backtesting\.CompiledStrategy\.__init__
+backtesting\._backtesting\.ExecutionLog\.__init__
+backtesting\._backtesting\.Expression\.__init__
+backtesting\._backtesting\.Fill\.__init__
+backtesting\._backtesting\.OrderRejection\.__init__
+backtesting\._backtesting\.PerformanceMetrics\.__init__
+backtesting\._backtesting\.PortfolioRisk\.__init__
+backtesting\._backtesting\.StrategyContext\.__init__
+backtesting\._backtesting\.TradingActivitySnapshot\.__init__

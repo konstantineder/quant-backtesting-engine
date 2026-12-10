@@ -1,4 +1,5 @@
 #include "api.hpp"
+#include "python_strategy.hpp"
 #include "backtesting/backtest_engine.hpp"
 #include "execution/commission/proportional_commission.hpp"
 #include "execution/slippage/fixed_bps_slippage.hpp"
@@ -92,5 +93,6 @@ void bindEngine(py::module_& module) {
     bindRun<MeanReversionStrategy>(engine);
     bindRun<SmaCrossoverStrategy>(engine);
     bindRun<GraphStrategy>(engine);
+    bindPythonStrategyRun(engine);
 }
 } // namespace python_api

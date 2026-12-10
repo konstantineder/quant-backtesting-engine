@@ -2,6 +2,7 @@
 #include "strategy/dsl/time_series.hpp"
 #include "strategy/dsl/expression_access.hpp"
 #include "strategy/graph/graph_compiler.hpp"
+#include "strategy/graph_strategy.hpp"
 #include <pybind11/stl.h>
 
 namespace python_api {
@@ -166,10 +167,9 @@ void bindStrategy(py::module_& module) {
             builder.setOutput(std::move(entries), guard, kind, mode);
         }, py::arg("targets"), py::arg("emit_when") = py::none(),
            py::arg("target_kind") = TargetKind::WEIGHTS, py::arg("emission_mode") = EmissionMode::ON_CHANGE)
-        .def("compile", [](const GraphBuilder& builder, const std::vector<std::string>& instruments) {
-            return CompiledStrategy{compile(builder.graph(), instruments)};
-        }, py::arg("instruments"));
-
-
+        .def("compile", [](const GraphBuilder& builder, const InstrumentUniverse& universe) {
+            return GraphStrategy{
+                std::make_shared<const CompiledStrategyGraph>(GraphCompiler::compile(builder.graph(), universe))};
+        }, py::arg("universe"));
 }
 } // namespace python_api

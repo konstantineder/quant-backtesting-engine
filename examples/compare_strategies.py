@@ -1,4 +1,4 @@
-"""Compare standalone C++ policies and Python-built graphs from Python."""
+"""Compare native C++, compiled graphs and Python callbacks from Python."""
 import argparse
 import csv
 import json
@@ -9,6 +9,7 @@ import numpy as np
 import backtesting as bt
 from mean_reversion import mean_reversion
 from sma_crossover import sma_crossover
+from python_strategies import PythonMeanReversionStrategy, PythonSmaCrossoverStrategy
 
 
 RESULT_MEMBERS = (
@@ -50,16 +51,18 @@ def assert_results_equal(native_result, graph_result):
     assert native_result.num_bars == graph_result.num_bars
 
 
-def assert_equivalent(native, graph, data, **costs):
-    """Run both policies independently and compare the engine's own results."""
-    assert native.signals(data) == graph.signals(data), "Signals differ"
+def assert_equivalent(native, graph, data, python_strategy=None, **costs):
+    """Run fresh policies and compare the engine's stored results without replay."""
     registry = bt.InstrumentRegistry(data.instruments)
     universe = bt.InstrumentUniverse(data.instruments, registry)
     engine = bt.BacktestEngine(bt.BacktestConfig())
     execution = bt.ExecutionModel(**costs)
     native_result = engine.run(native.fresh_instance(), universe, data, execution)
-    graph_result = engine.run(bt.GraphStrategy(graph), universe, data, execution)
+    graph_result = engine.run(graph, universe, data, execution)
     assert_results_equal(native_result, graph_result)
+    if python_strategy is not None:
+        python_result = engine.run(python_strategy, universe, data, execution)
+        assert_results_equal(native_result, python_result)
     return native_result
 
 
@@ -77,16 +80,19 @@ def main():
     args = parser.parse_args()
     data = load_csv(args.csv, args.instrument)
     strategies = {
-        "mean_reversion": (bt.MeanReversionStrategy(0, window=20), mean_reversion(args.instrument)),
-        "sma_crossover": (bt.SmaCrossoverStrategy(0, 5, 20), sma_crossover(args.instrument)),
+        "mean_reversion": (bt.MeanReversionStrategy(0, window=20), mean_reversion(args.instrument),
+                           PythonMeanReversionStrategy()),
+        "sma_crossover": (bt.SmaCrossoverStrategy(0, 5, 20), sma_crossover(args.instrument),
+                          PythonSmaCrossoverStrategy()),
     }
     summary = {"instrument": args.instrument, "bars": data.num_bars,
                "dataset_sha256": hashlib.sha256(args.csv.read_bytes()).hexdigest(),
                "commission_bps": 1, "slippage_bps": 2,
                "execution_api": "BacktestEngine.run",
+               "variants": ["native_cpp", "graph", "python_callback"],
                "compared_result_members": RESULT_MEMBERS, "comparisons": {}}
-    for name, (native, graph) in strategies.items():
-        result = assert_equivalent(native, graph, data, commission_bps=1, slippage_bps=2)
+    for name, (native, graph, python_strategy) in strategies.items():
+        result = assert_equivalent(native, graph, data, python_strategy, commission_bps=1, slippage_bps=2)
         summary["comparisons"][name] = {"identical": True, "fills": len(result.fills),
                                          "final_equity": result.final_valuation.equity}
     print(json.dumps(summary, indent=2))

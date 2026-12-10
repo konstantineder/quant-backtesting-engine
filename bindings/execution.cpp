@@ -48,34 +48,10 @@ MarketMatrix matrix(const Array& array, std::size_t rows, std::size_t columns) {
 }
 
 template<StrategyPolicy S>
-std::vector<std::optional<std::vector<double>>> signals(S& strategy, const HistoricalMarketData& data) {
-    std::vector<std::optional<std::vector<double>>> result;
-    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
-        const auto decision = strategy.onBar(StrategyContext{data, bar});
-        if (!decision) result.push_back(std::nullopt);
-        else result.push_back(std::visit([](const auto& target) {
-            std::vector<double> values;
-            for (std::size_t i = 0; i < target.size(); ++i) values.push_back(target[i]);
-            return values;
-        }, *decision));
-    }
-    return result;
-}
-
-template<StrategyPolicy S>
 py::class_<S> bindNativeStrategy(py::module_& module, const char* name) {
     py::class_<S> strategy(module, name);
     strategy.def("fresh_instance", &S::freshInstance)
-        .def_property_readonly("instrument_index", &S::instrumentIndex)
-        .def("signals", [](const S& configuration, const HistoricalMarketData& data) {
-            std::vector<std::optional<std::vector<double>>> result;
-            {
-                py::gil_scoped_release release;
-                auto instance = configuration.freshInstance();
-                result = signals(instance, data);
-            }
-            return result;
-        }, py::arg("data"));
+        .def_property_readonly("instrument_index", &S::instrumentIndex);
 
     return strategy;
 }
@@ -84,7 +60,7 @@ py::class_<S> bindNativeStrategy(py::module_& module, const char* name) {
 void bindExecution(py::module_& module) {
     py::enum_<TradingConstraintMode>(module, "TradingConstraintMode")
         .value("UNRESTRICTED", TradingConstraintMode::UNRESTRICTED).value("CASH_ONLY", TradingConstraintMode::CASH_ONLY);
-    py::class_<HistoricalMarketData>(module, "HistoricalMarketData")
+    py::class_<HistoricalMarketData, std::shared_ptr<HistoricalMarketData>>(module, "HistoricalMarketData")
         .def(py::init([](const std::vector<std::string>& dates, const std::vector<std::string>& ids,
                          const Array& open, const Array& high, const Array& low, const Array& close, const Array& volume) {
             std::vector<Date> parsed;
@@ -133,16 +109,6 @@ void bindExecution(py::module_& module) {
                         row.push_back(runtime.isValid(NodeId{node}) ? std::optional{evaluated[node]} : std::nullopt);
                     result.push_back(std::move(row));
                 }
-            }
-            return result;
-        }, py::arg("data"), py::arg("overrides") = py::dict())
-        .def("signals", [](const CompiledStrategy& strategy, const HistoricalMarketData& data, const py::dict& values) {
-            const auto parameters = overrides(values);
-            std::vector<std::optional<std::vector<double>>> result;
-            {
-                py::gil_scoped_release release;
-                GraphStrategy instance{strategy.plan, parameters};
-                result = signals(instance, data);
             }
             return result;
         }, py::arg("data"), py::arg("overrides") = py::dict());

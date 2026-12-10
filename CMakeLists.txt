@@ -44,6 +44,7 @@ add_library(trader STATIC
     src/strategy/graph/time_series/time_series_runtime_state.cpp
     src/strategy/graph/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
+    # pair_trading_strategy.cpp is a draft; add it once its own definitions exist.
 )
 
 target_include_directories(trader PUBLIC
@@ -60,7 +61,10 @@ FetchContent_MakeAvailable(magic_enum)
 target_link_libraries(trader PRIVATE magic_enum::magic_enum)
 
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "Disabled while fetching Eigen" FORCE)
+option(BUILD_TESTING "Enable creation of trader tests" ON)
+set(QBE_BUILD_TESTING "${BUILD_TESTING}")
+# Keep dependency tests disabled without overwriting the caller's cache option.
+set(BUILD_TESTING OFF)
 FetchContent_Declare(
     eigen
     GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
@@ -70,7 +74,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(eigen)
 target_link_libraries(trader PUBLIC Eigen3::Eigen)
 
-set(BUILD_TESTING ON CACHE BOOL "Enable creation of trader tests" FORCE)
+set(BUILD_TESTING "${QBE_BUILD_TESTING}")
 include(CTest)
 
 if(BUILD_TESTING)
@@ -156,15 +160,22 @@ if(BUILD_PYTHON_BINDINGS)
     endif()
     find_package(pybind11 CONFIG REQUIRED)
     set_target_properties(trader PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    pybind11_add_module(_backtesting bindings/module.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp)
+    pybind11_add_module(_backtesting bindings/module.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp bindings/python_strategy.cpp)
     target_link_libraries(_backtesting PRIVATE trader)
     set_target_properties(_backtesting PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
-    configure_file(python/backtesting/__init__.py python/backtesting/__init__.py COPYONLY)
-    configure_file(python/backtesting/__init__.pyi python/backtesting/__init__.pyi COPYONLY)
-    configure_file(python/backtesting/py.typed python/backtesting/py.typed COPYONLY)
-    install(TARGETS _backtesting LIBRARY DESTINATION backtesting)
-    install(FILES python/backtesting/__init__.py python/backtesting/__init__.pyi python/backtesting/py.typed DESTINATION backtesting)
+    # Mirror the complete Python package for the CMake development build.
+    file(GLOB_RECURSE QBE_PYTHON_SOURCES CONFIGURE_DEPENDS
+        RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/python"
+        "python/backtesting/*.py" "python/backtesting/*.pyi" "python/backtesting/py.typed")
+    foreach(QBE_PYTHON_SOURCE IN LISTS QBE_PYTHON_SOURCES)
+        configure_file("python/${QBE_PYTHON_SOURCE}" "python/${QBE_PYTHON_SOURCE}" COPYONLY)
+    endforeach()
+    # Remove the obsolete generated facade stub after moving native stubs.
+    file(REMOVE "${CMAKE_BINARY_DIR}/python/backtesting/__init__.pyi")
+    install(TARGETS _backtesting LIBRARY DESTINATION backtesting COMPONENT python)
+    install(DIRECTORY python/backtesting/ DESTINATION backtesting COMPONENT python_sources
+        FILES_MATCHING PATTERN "*.py" PATTERN "*.pyi" PATTERN "py.typed"
+        PATTERN "__pycache__" EXCLUDE)
     if(BUILD_TESTING)
         add_test(NAME PythonAPI COMMAND "${Python_EXECUTABLE}" -m pytest -q "${CMAKE_CURRENT_SOURCE_DIR}/test/python")
         set_tests_properties(PythonAPI PROPERTIES ENVIRONMENT "PYTHONPATH=${CMAKE_BINARY_DIR}/python:${CMAKE_CURRENT_SOURCE_DIR}/examples")

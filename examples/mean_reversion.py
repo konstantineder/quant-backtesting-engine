@@ -8,9 +8,14 @@ def zscore(price, window=20, ddof=0):
     return (price - price.sma(window)) / price.rolling_std(window, ddof=ddof)
 
 
-def mean_reversion(instrument="AAPL", window=20, entry=2.0, exit=0.5):
+def mean_reversion(instrument="AAPL", window=20, entry=2.0, exit=0.5, universe: bt.InstrumentUniverse | None = None):
     if window < 2 or not (math.isfinite(entry) and math.isfinite(exit) and entry > exit >= 0):
         raise ValueError("Requires window >= 2 and finite entry > exit >= 0")
+
+    if universe is None:
+        registry = bt.InstrumentRegistry([instrument])
+        universe = bt.InstrumentUniverse([instrument], registry)
+
     graph = bt.GraphBuilder()
     price = graph.close(instrument)
     mean = price.sma(window)
@@ -24,4 +29,4 @@ def mean_reversion(instrument="AAPL", window=20, entry=2.0, exit=0.5):
     flatten = (z >= -exit) & (z <= exit)
     weight = bt.where(buy, 1.0, bt.where(sell, -1.0, 0.0))
     graph.set_output({instrument: weight}, emit_when=usable & (buy | sell | flatten))
-    return graph.compile([instrument])
+    return graph.compile(universe)

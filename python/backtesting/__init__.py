@@ -1,9 +1,10 @@
-"""Standalone native strategies and symbolic graphs with C++ execution.
+"""Native backtesting engine with a typed Python API and optional plotting.
 
 The initial Python execution API supports equity universes, next-bar market
 execution, proportional commission/slippage and unrestricted/cash-only admission.
 Backtests run through the native BacktestEngine with explicit configuration,
-universe and execution model; custom Python execution callbacks are not exposed.
+universe and execution model. Objects with on_bar support Python signal callbacks;
+execution models remain native.
 """
 from ._backtesting import (
     AccountEvent, AccountEventLog, AccountEventType, AccountValuation, BacktestResult,
@@ -14,9 +15,12 @@ from ._backtesting import (
     Fill, GraphBuilder, HistoricalMarketData, MeanReversionStrategy,
     SmaCrossoverStrategy, PerformanceMetrics, TargetKind,
     TradingConstraintMode, lag, returns, rolling_std, sma, where,
+    StrategyContext, TargetWeights, TargetQuantities, Bar,
 )
+from .types import Strategy as Strategy
+from .types import StrategyCallback as StrategyCallback
 
-__all__ = ["BacktestConfig", "BacktestEngine", "FinancingConfig", "DividendPayment",
+__all__ = ["Strategy", "StrategyCallback", "StrategyContext", "TargetWeights", "TargetQuantities", "Bar", "BacktestConfig", "BacktestEngine", "FinancingConfig", "DividendPayment",
            "ExecutionModel", "InstrumentRegistry", "InstrumentUniverse", "GraphStrategy", "AccountEvent", "AccountEventLog", "AccountEventType", "ExecutionLog",
            "OrderRejection", "OrderRejectionReason", "OrderSide", "PortfolioRisk",
            "TradingActivitySnapshot", "AccountValuation", "BacktestResult", "CompiledStrategy", "EmissionMode",

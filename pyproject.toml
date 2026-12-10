@@ -1,0 +1,39 @@
+[build-system]
+requires = ["scikit-build-core>=1.1", "pybind11>=3.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "quant-backtesting-engine"
+version = "1.0.0"
+description = "C++20 backtesting engine with a typed Python API and optional plotting"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "mypy>=1.10", "build>=1.2"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build-wheel/{wheel_tag}"
+cmake.build-type = "Release"
+build.targets = ["_backtesting"]
+install.components = ["python"]
+# Discover Python sources so editable installs resolve them live.
+# CMake installs the compiled extension through the python component.
+wheel.packages = ["python/backtesting"]
+
+[tool.scikit-build.cmake.define]
+BUILD_PYTHON_BINDINGS = "ON"
+BUILD_TESTING = "OFF"
+BUILD_BENCHMARKS = "OFF"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["python/backtesting", "test/python/typing/public_api.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["test/python"]
+pythonpath = ["examples"]
