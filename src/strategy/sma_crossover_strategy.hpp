@@ -9,9 +9,8 @@
 // short moving average is above the long one, and stays flat otherwise.
 //
 // Contract: an instance processes bars in strictly ascending time order, at
-// most once per bar. A new backtest uses a fresh instance -- replaying a bar
-// or stepping back in history yields undefined signals, because the strategy
-// only reports target weights when its position changes.
+// most once per bar. Engine decisions use settled positions and pending orders.
+// Market-only diagnostics suppress repeated signals with local emission state.
 class SmaCrossoverStrategy {
 public:
     SmaCrossoverStrategy(
@@ -20,8 +19,8 @@ public:
         std::size_t long_window
     );
 
-    // Emits complete target weights on the first valid bar and each switch
-    // between long and cash. Warmup and unchanged signals return nullopt.
+    // Emits complete targets when the signal requires an entry or exit.
+    // Warmup and positions/orders already matching the signal return nullopt.
     [[nodiscard]]
     StrategyDecision onBar(const StrategyContext& context);
 
@@ -51,7 +50,6 @@ private:
     std::size_t instrument_index_;
     std::size_t short_window_;
     std::size_t long_window_;
-
-    // Empty until the first valid bar; then true for long, false for cash.
+    // Market-only diagnostics have no execution state; suppress repeated signals.
     std::optional<bool> previous_signal_;
 };

@@ -15,10 +15,11 @@ from python_strategies import PythonMeanReversionStrategy, PythonSmaCrossoverStr
 RESULT_MEMBERS = (
     "dates", "equity_curve", "execution_log", "final_valuation", "rejections",
     "account_event_log", "risk_history", "trading_activity_history", "metrics",
+    "signals", "instruments", "signals_recorded", "bars_per_year",
 )
 VALUATION_FIELDS = ("cash", "equity", "position_market_value", "realized_pnl", "unrealized_pnl",
                     "total_fees", "net_pnl", "account_event_pnl", "long_market_value", "short_market_value")
-METRIC_FIELDS = ("total_return", "max_drawdown", "volatility", "sharpe_ratio", "num_bars")
+METRIC_FIELDS = ("total_return", "annual_return", "max_drawdown", "volatility", "sharpe_ratio", "num_bars")
 FILL_FIELDS = ("order_id", "instrument", "quantity", "price", "fee", "bar_index", "date")
 REJECTION_FIELDS = ("order_id", "instrument", "date", "bar_index", "reason")
 EVENT_FIELDS = ("type", "amount", "date", "bar_index", "instrument")
@@ -40,6 +41,10 @@ def assert_results_equal(native_result, graph_result):
     assert isinstance(native_result, bt.BacktestResult)
     assert isinstance(graph_result, bt.BacktestResult)
     assert native_result.dates == graph_result.dates
+    assert native_result.instruments == graph_result.instruments
+    assert native_result.bars_per_year == graph_result.bars_per_year
+    assert native_result.signals_recorded == graph_result.signals_recorded
+    assert_records_equal(native_result.signals, graph_result.signals, ("bar_index", "date", "target_kind", "targets"))
     np.testing.assert_array_equal(native_result.equity_curve, graph_result.equity_curve)
     assert_records_equal(native_result.execution_log.fills, graph_result.execution_log.fills, FILL_FIELDS)
     assert_records_equal(native_result.rejections, graph_result.rejections, REJECTION_FIELDS)

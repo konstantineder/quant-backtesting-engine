@@ -447,3 +447,51 @@ TEST(BacktestEngineTest, HandlesASingleBarRun) {
     EXPECT_DOUBLE_EQ(result.metrics().volatility, 0.0);
     EXPECT_NEAR(result.equityCurve().front(), kInitialCash, kThreshold);
 }
+
+TEST(BacktestEngineTest, RecordsDecisionBarsIncludingFinalUnfilledFlatten) {
+    struct Signals {
+        StrategyDecision onBar(const StrategyContext& context) {
+            if (context.currentIndex() == 0) return PortfolioTarget{TargetQuantities{2.}};
+            if (context.currentIndex() == 2) return PortfolioTarget{TargetWeights{0.}};
+            return std::nullopt;
+        }
+    } strategy;
+    const auto data = makeMarketData({100., 110., 120.});
+    const auto result = makeEngine().run(strategy, makeUniverse(), data);
+    ASSERT_TRUE(result.signalsRecorded());
+    ASSERT_EQ(result.signals().size(), 2u);
+    EXPECT_EQ(result.signals()[0].bar_index, 0u);
+    EXPECT_EQ(result.signals()[0].date, data.date(0));
+    EXPECT_DOUBLE_EQ(std::get<TargetQuantities>(result.signals()[0].target)[0], 2.);
+    EXPECT_EQ(result.signals()[1].bar_index, 2u);
+    EXPECT_DOUBLE_EQ(std::get<TargetWeights>(result.signals()[1].target)[0], 0.);
+    ASSERT_EQ(result.fills().size(), 1u);
+    EXPECT_EQ(result.fills()[0].barIndex(), 1u);
+    ASSERT_EQ(result.instruments().size(), 1u);
+    EXPECT_EQ(result.instruments()[0], "AAPL");
+}
+
+TEST(BacktestEngineTest, SignalsRemainRecordedWhenExecutionIsRejected) {
+    AlwaysTargetStrategy strategy{-1.};
+    BacktestConfig config;
+    config.trading_constraint_mode = TradingConstraintMode::CASH_ONLY;
+    const auto result = BacktestEngine{config}.run(strategy, makeUniverse(), makeMarketData({100., 110.}));
+    EXPECT_EQ(result.signals().size(), 2u);
+    EXPECT_EQ(result.rejections().size(), 1u);
+    EXPECT_TRUE(result.fills().empty());
+}
+
+TEST(BacktestEngineTest, SignalCaptureCanBeDisabledWithoutChangingResults) {
+    AlwaysTargetStrategy recorded{.5}, unrecorded{.5};
+    BacktestConfig config;
+    config.bars_per_year = 12.;
+    const auto expected = BacktestEngine{config}.run(recorded, makeUniverse(), makeMarketData());
+    config.record_signals = false;
+    const auto actual = BacktestEngine{config}.run(unrecorded, makeUniverse(), makeMarketData());
+    EXPECT_FALSE(actual.signalsRecorded());
+    EXPECT_TRUE(actual.signals().empty());
+    EXPECT_DOUBLE_EQ(actual.barsPerYear(), 12.);
+    EXPECT_EQ(actual.fills().size(), expected.fills().size());
+    EXPECT_EQ(std::vector<double>(actual.equityCurve().begin(), actual.equityCurve().end()),
+              std::vector<double>(expected.equityCurve().begin(), expected.equityCurve().end()));
+}

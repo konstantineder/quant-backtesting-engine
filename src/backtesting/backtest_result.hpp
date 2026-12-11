@@ -7,10 +7,12 @@
 #include "execution/execution_log.hpp"
 #include "analytics/account_valuation.hpp"
 #include "order/order_rejection.hpp"
+#include "strategy/strategy_signal.hpp"
 #include "account/account_event_log.hpp"
 
 #include <cstddef>
 #include <span>
+#include <string>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -41,7 +43,10 @@ public:
         std::vector<OrderRejection> rejections = {},
         AccountEventLog account_event_log = {},
         std::vector<PortfolioRisk> risk_history = {},
-        std::vector<TradingActivitySnapshot> trading_activity_history = {}
+        std::vector<TradingActivitySnapshot> trading_activity_history = {},
+        std::vector<StrategySignal> signals = {},
+        std::vector<std::string> instruments = {},
+        bool signals_recorded = false
     ): dates_(std::move(dates)),
        equity_curve_(std::move(equity_curve)),
        execution_log_(std::move(execution_log)),
@@ -49,7 +54,9 @@ public:
        rejections_(std::move(rejections)),
        account_event_log_(std::move(account_event_log)),
        risk_history_(std::move(risk_history)),
-       trading_activity_history_(std::move(trading_activity_history)) {
+       trading_activity_history_(std::move(trading_activity_history)),
+       signals_(std::move(signals)), instruments_(std::move(instruments)),
+       signals_recorded_(signals_recorded), bars_per_year_(bars_per_year) {
         if (dates_.size() != equity_curve_.size()) {
             throw std::invalid_argument(
                 "Dates and equity curve must have the same length"
@@ -75,6 +82,10 @@ public:
     }
 
     std::span<const Date> dates() const noexcept { return dates_; }
+    std::span<const StrategySignal> signals() const noexcept { return signals_; }
+    std::span<const std::string> instruments() const noexcept { return instruments_; }
+    bool signalsRecorded() const noexcept { return signals_recorded_; }
+    double barsPerYear() const noexcept { return bars_per_year_; }
 
     std::span<const double> equityCurve() const noexcept {
         return equity_curve_;
@@ -124,4 +135,8 @@ private:
     std::vector<PortfolioRisk> risk_history_;
     std::vector<TradingActivitySnapshot> trading_activity_history_;
     PerformanceMetrics metrics_{};
+    std::vector<StrategySignal> signals_;
+    std::vector<std::string> instruments_;
+    bool signals_recorded_ = false;
+    double bars_per_year_ = TRADING_DAYS_PER_YEAR;
 };

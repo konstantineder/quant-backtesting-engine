@@ -535,12 +535,13 @@ def test_engine_preserves_native_strategy_state_and_explicit_graph_instantiation
     native = bt.SmaCrossoverStrategy(0, 1, 2)
     first = engine.run(native, universe, data)
     assert first.fills
-    # The native engine does not reset a caller-owned strategy. Its long signal
-    # is already active, so reusing this instance does not emit it a second time.
+    # SMA now reads the engine's actual positions/orders. Each fresh account
+    # must enter independently, even when the policy object itself is reused.
     second = engine.run(native, universe, data)
-    assert second.fills == []
+    assert second.fills
     fresh = engine.run(native.fresh_instance(), universe, data)
     from compare_strategies import assert_results_equal
+    assert_results_equal(first, second)
     assert_results_equal(first, fresh)
 
     graph = bt.GraphBuilder()

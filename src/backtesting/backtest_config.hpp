@@ -17,4 +17,5 @@ struct BacktestConfig {
     // CASH_ONLY assumes immediate settlement and does not reserve open orders.
     TradingConstraintMode trading_constraint_mode = TradingConstraintMode::UNRESTRICTED;
     FinancingConfig financing;
+    bool record_signals = true;
 };

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <span>
+#include <optional>
 
 // Summary statistics of an equity curve.
 //
@@ -17,6 +18,9 @@ struct PerformanceMetrics {
     double volatility = 0.0;
     double sharpe_ratio = 0.0;
     std::size_t num_bars = 0;
+    // Geometric annualization over num_bars - 1 intervals. Unavailable for
+    // fewer than two observations or an unrepresentable annualized value.
+    std::optional<double> annual_return;
 };
 
 // Computes the metrics of an equity curve.

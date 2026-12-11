@@ -29,6 +29,7 @@ backtesting\._backtesting\.PerformanceMetrics
 backtesting\._backtesting\.PortfolioRisk
 backtesting\._backtesting\.SmaCrossoverStrategy
 backtesting\._backtesting\.StrategyContext
+backtesting\._backtesting\.StrategySignal
 backtesting\._backtesting\.TargetWeights
 backtesting\._backtesting\.TargetQuantities
 backtesting\._backtesting\.TargetKind
@@ -51,4 +52,5 @@ backtesting\._backtesting\.OrderRejection\.__init__
 backtesting\._backtesting\.PerformanceMetrics\.__init__
 backtesting\._backtesting\.PortfolioRisk\.__init__
 backtesting\._backtesting\.StrategyContext\.__init__
+backtesting\._backtesting\.StrategySignal\.__init__
 backtesting\._backtesting\.TradingActivitySnapshot\.__init__

@@ -24,10 +24,11 @@ def result():
                                    ["MSFT"], prices, prices, prices, prices, np.ones(4))
     registry = bt.InstrumentRegistry(["MSFT"])
     universe = bt.InstrumentUniverse(["MSFT"], registry)
-    graph = bt.GraphBuilder()
-    graph.set_output({"MSFT": graph.constant(1)}, target_kind=bt.TargetKind.QUANTITIES)
+    class OneUnit:
+        def on_bar(self, context):
+            return bt.TargetQuantities([1.]) if context.bar_index == 0 else None
     return bt.BacktestEngine(bt.BacktestConfig(initial_cash=1000)).run(
-        bt.GraphStrategy(graph.compile(universe)), universe, data)
+        OneUnit(), universe, data)
 
 
 @pytest.fixture(autouse=True)

@@ -69,15 +69,17 @@ void bindEngine(py::module_& module) {
         .def_readwrite("day_count_basis", &FinancingConfig::day_count_basis)
         .def_readwrite("dividends", &FinancingConfig::dividends);
     py::class_<BacktestConfig>(module, "BacktestConfig")
-        .def(py::init([](double initial_cash, double bars_per_year, TradingConstraintMode mode, FinancingConfig financing) {
-            return BacktestConfig{initial_cash, bars_per_year, mode, std::move(financing)};
+        .def(py::init([](double initial_cash, double bars_per_year, TradingConstraintMode mode, FinancingConfig financing,
+                         bool record_signals) {
+            return BacktestConfig{initial_cash, bars_per_year, mode, std::move(financing), record_signals};
         }), py::arg("initial_cash") = 100000.0, py::arg("bars_per_year") = 252.0,
             py::arg("trading_constraint_mode") = TradingConstraintMode::UNRESTRICTED,
-            py::arg("financing") = FinancingConfig{})
+            py::arg("financing") = FinancingConfig{}, py::arg("record_signals") = true)
         .def_readwrite("initial_cash", &BacktestConfig::initial_cash)
         .def_readwrite("bars_per_year", &BacktestConfig::bars_per_year)
         .def_readwrite("trading_constraint_mode", &BacktestConfig::trading_constraint_mode)
-        .def_readwrite("financing", &BacktestConfig::financing);
+        .def_readwrite("financing", &BacktestConfig::financing)
+        .def_readwrite("record_signals", &BacktestConfig::record_signals);
     py::class_<BoundExecutionModel>(module, "ExecutionModel")
         .def(py::init([](double commission, double slippage) {
             return BoundExecutionModel{FixedBpsSlippage{slippage}, ProportionalCommission{commission}};

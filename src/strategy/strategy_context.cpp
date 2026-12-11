@@ -1,16 +1,33 @@
 #include "strategy/strategy_context.hpp"
 
 #include <stdexcept>
+#include <algorithm>
 
-StrategyContext::StrategyContext(
-    const HistoricalMarketData& data,
-    std::size_t current_index
-): data_(data), current_index_(current_index) {
+StrategyContext::StrategyContext(const HistoricalMarketData& data, std::size_t current_index)
+    : data_(data), current_index_(current_index) {
     if (current_index_ >= data_.numDates()) {
         throw std::out_of_range(
             "current_index out of range"
         );
     }
+}
+
+StrategyContext::StrategyContext(
+    const HistoricalMarketData& data, std::size_t current_index,
+    const Account& account, const AccountValuation& valuation,
+    const PendingOrderBook& pending_orders
+) : StrategyContext(data, current_index) {
+    if (account.size() != data.numInstruments())
+        throw std::invalid_argument("Account and market data differ in size");
+    account_ = &account;
+    valuation_ = &valuation;
+    pending_orders_ = &pending_orders;
+}
+
+bool StrategyContext::hasTradingState() const noexcept { return account_ != nullptr; }
+
+void StrategyContext::requireTradingState() const {
+    if (!hasTradingState()) throw std::logic_error("Portfolio state is unavailable in a market-only StrategyContext");
 }
 
 std::size_t StrategyContext::historicalIndex(
@@ -85,4 +102,47 @@ double StrategyContext::close(
     }
 
     return data_.close(current_index_ - lookback, instrument_index);
+}
+
+double StrategyContext::positionQuantity(
+    std::size_t instrument_index
+) const {
+    requireTradingState();
+    return account_->position(InstrumentIndex{instrument_index}).quantity();
+}
+
+double StrategyContext::averageEntryPrice(
+    std::size_t instrument_index
+) const {
+    requireTradingState();
+    return account_->position(InstrumentIndex{instrument_index}).averagePrice();
+}
+
+double StrategyContext::pendingQuantity(
+    std::size_t instrument_index
+) const {
+    requireTradingState();
+    return pending_orders_->pendingQuantity(InstrumentIndex{instrument_index});
+}
+
+double StrategyContext::cash() const {
+    requireTradingState();
+    return valuation_->cash;
+}
+
+double StrategyContext::equity() const {
+    requireTradingState();
+    return valuation_->equity;
+}
+
+bool StrategyContext::inPosition() const {
+    requireTradingState();
+    return std::any_of(account_->positions().begin(), account_->positions().end(),
+                       [](const PositionState& position) { return !position.isFlat(); });
+}
+
+bool StrategyContext::inPosition(
+    std::size_t instrument_index
+) const {
+    return positionQuantity(instrument_index) != 0.0;
 }

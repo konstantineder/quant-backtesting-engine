@@ -29,7 +29,7 @@ python examples/compare_strategies.py
 python examples/plot_backtest.py --output backtest-overview.png
 ```
 
-The comparison covers native C++, graph, and Python implementations of mean reversion and SMA. The plot is saved at the specified path, relative to the current working directory.
+The comparison covers native C++, graph, and Python implementations of mean reversion and SMA. The plot example runs native MSFT mean reversion. The output path is relative to the current working directory.
 
 After C++ or binding changes, rebuild and reinstall:
 
@@ -95,22 +95,45 @@ result = engine.run(MyStrategy(), universe, data, execution)
 
 `None` means HOLD: retain positions and working orders. An all-zero target requests FLATTEN. Targets cover the complete universe in its defined order; quantities are desired holdings, not order deltas. Strategy instances retain state, so use fresh instances for independent runs.
 
-The Python context exposes completed bars and bounded history. Histories are independent NumPy copies ordered oldest to newest; `lookback=1` excludes the current bar. Saved contexts keep their original historical boundary and retain their market data. Cash and position access are not exposed in the context yet.
+The Python context exposes completed bars, bounded history, `cash`, `equity`, `in_position()`, `position_quantity(instrument)`, `average_entry_price(instrument)` and `pending_quantity(instrument)`. Positions reflect settled fills; pending quantities are signed remaining orders. Histories are independent NumPy copies ordered oldest to newest; `lookback=1` excludes the current bar. Saved contexts retain their market data and a fixed snapshot of that bar's portfolio. SMA and pair-trading callbacks use these positions/orders to decide whether to enter, hold or exit.
 
 Native/graph evaluation releases the GIL. Python callbacks acquire it, and callback exceptions propagate to the caller. The native `BacktestResult` exposes equity, fills, rejections, financing events, final valuation, risk/activity histories, and metrics without replaying accounting in Python.
 
 ## Plotting
 
-Install the `plot` extra, then use the native result directly:
+![Backtest overview with MSFT OHLC bars, signal markers, equity history and a performance comparison against Buy & Hold](docs/images/backtest-overview.svg)
+
+Example: MSFT mean reversion on daily Yahoo Finance data from 2016 through 2025. The Buy & Hold equity curve can be enabled separately with `--benchmark`.
+
+Install the `plot` extra and select the views you need:
 
 ```python
 from backtesting import plotting
 
-figure = plotting.overview(result)
+benchmark = plotting.buy_and_hold(
+    data, config=engine.config, execution_model=execution
+)
+figure = plotting.overview(
+    result, data=data, benchmark=benchmark,
+    panels=("prices", "equity", "performance"),
+    instruments=["MSFT"],
+    show_benchmark=True,  # Optional Buy & Hold equity curve
+)
 figure.savefig("backtest.png", dpi=150)
 ```
 
-`plotting.equity` and `plotting.drawdown` return Matplotlib Axes and accept an existing `ax`. Plot functions never call `show()`; importing the core package does not load Matplotlib.
+Panels can be `prices`, `equity`, `drawdown` or `performance`, in any order. Prices show Long/Short target markers at the actual decision bar, including unfilled/rejected signals; flat markers are hidden. Omit `instruments` to chart every input instrument. The Buy & Hold equity curve is opt-in via `show_benchmark=True`; a supplied benchmark remains in the performance table independently. Existing `overview(result)` calls retain equity/drawdown panels.
+
+Standalone `prices(result, data, instrument="MSFT")`, `equity(result, benchmark=benchmark)`, `drawdown(result)` and `performance(result, benchmark=benchmark)` return Axes and accept an existing `ax`. Figures never call `show()`; Matplotlib loads only when plotting.
+
+The table reads native total return, annual return (CAGR), drawdown, volatility and Sharpe, plus final equity, fees, fills and rejections. CAGR uses `(last / first) ** (bars_per_year / (num_bars - 1)) - 1`; it is unavailable for fewer than two observations or unrepresentable values. Benchmark dates, initial equity and annualization frequency must match.
+
+Buy & Hold uses the same native engine: a target on bar zero, execution at the next open, then no rebalancing. Default weights are equal across inputs; override with `weights={"MSFT": 1.0}`. Pass the strategy's config and execution model for matching costs, constraints and financing; rejected benchmark entries remain rejected. Signal recording defaults to on; disable with `BacktestConfig(record_signals=False)` and plot prices with `show_signals=False`.
+
+```bash
+python examples/plot_backtest.py --panels prices equity performance --output backtest.png
+python examples/plot_backtest.py --benchmark --output backtest-with-benchmark.png
+```
 
 ## Architecture and execution
 

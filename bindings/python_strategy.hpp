@@ -7,18 +7,33 @@
 
 namespace python_api {
 
-// A retained Python context owns the data and fixes its historical boundary.
-// The native StrategyContext remains the authority for market-data access.
+// Retained contexts own market data and snapshots of this bar's portfolio.
+// No references to the run-local Account or PendingOrderBook escape to Python.
 class PythonStrategyContext {
 public:
-    PythonStrategyContext(std::shared_ptr<const HistoricalMarketData> data, std::size_t bar);
+    PythonStrategyContext(std::shared_ptr<const HistoricalMarketData> data, const StrategyContext& source);
     const StrategyContext& context() const noexcept;
     py::array_t<double> closeHistory(std::size_t instrument, std::size_t window,
                                     std::size_t lookback) const;
+    bool inPosition() const noexcept;
+    bool inPosition(std::size_t instrument) const;
+    double positionQuantity(std::size_t instrument) const;
+    double averageEntryPrice(std::size_t instrument) const;
+    double pendingQuantity(std::size_t instrument) const;
+    double cash() const noexcept;
+    double equity() const noexcept;
 
 private:
+    struct PositionSnapshot {
+        double quantity;
+        double average_entry_price;
+        double pending_quantity;
+    };
     std::shared_ptr<const HistoricalMarketData> data_;
     StrategyContext context_;
+    std::vector<PositionSnapshot> positions_;
+    double cash_;
+    double equity_;
 };
 
 // Per-run policy bridge. Construct and destroy under the GIL; acquire it for

@@ -32,6 +32,13 @@ PerformanceMetrics computePerformanceMetrics(
     metrics.total_return =
         equity_curve.back() / equity_curve.front() - 1.0;
 
+    if (equity_curve.size() > 1) {
+        const double annual = std::expm1(
+            (std::log(equity_curve.back()) - std::log(equity_curve.front())) *
+            (bars_per_year / static_cast<double>(equity_curve.size() - 1)));
+        if (std::isfinite(annual)) metrics.annual_return = annual;
+    }
+
     double peak = equity_curve.front();
 
     // Welford's online algorithm, rather than accumulating the returns and

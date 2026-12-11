@@ -16,10 +16,13 @@ def run_and_plot(data: bt.HistoricalMarketData, compiled: bt.CompiledStrategy) -
     result = engine.run(policy, universe, data, bt.ExecutionModel(commission_bps=1.0))
     assert_type(result, bt.BacktestResult)
     assert_type(result.equity_curve, list[float])
+    assert_type(result.signals, list[bt.StrategySignal])
+    assert_type(result.metrics.annual_return, float | None)
     assert_type(result.risk_history, list[bt.PortfolioRisk])
     assert_type(result.final_valuation.cash, float)
     assert_type(plotting.equity(result), Axes)
     assert_type(plotting.drawdown(result), Axes)
+    assert_type(plotting.performance(result), Axes)
     return plotting.overview(result)
 
 
@@ -32,6 +35,12 @@ def build_expression(graph: bt.GraphBuilder) -> bt.Expression:
 
 class QuantityCallback:
     def on_bar(self, context: bt.StrategyContext) -> bt.TargetQuantities | None:
+        assert_type(context.cash, float)
+        assert_type(context.equity, float)
+        assert_type(context.in_position(), bool)
+        assert_type(context.position_quantity("MSFT"), float)
+        assert_type(context.average_entry_price(0), float)
+        assert_type(context.pending_quantity(0), float)
         assert_type(context.close_history("MSFT", 1), bt.types.FloatArray)
         assert_type(context.bar(0), bt.Bar)
         if context.bar_index == 0:
@@ -51,3 +60,12 @@ def run_compiled(data: bt.HistoricalMarketData, universe: bt.InstrumentUniverse,
     result = bt.BacktestEngine().run(strategy, universe, data)
     assert_type(result, bt.BacktestResult)
     return result
+
+
+def plot_report(data: bt.HistoricalMarketData, result: bt.BacktestResult,
+                config: bt.BacktestConfig, execution: bt.ExecutionModel) -> Figure:
+    benchmark = plotting.buy_and_hold(data, config=config, execution_model=execution)
+    assert_type(benchmark, bt.BacktestResult)
+    assert_type(plotting.prices(result, data, instrument=0), Axes)
+    return plotting.overview(result, data=data, benchmark=benchmark,
+                             panels=("prices", "equity", "performance"))

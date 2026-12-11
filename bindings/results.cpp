@@ -12,6 +12,20 @@ std::vector<T> entries(std::span<const T> values) {
 } // namespace
 
 void bindResults(py::module_& module) {
+    py::class_<StrategySignal>(module, "StrategySignal")
+        .def_readonly("bar_index", &StrategySignal::bar_index)
+        .def_property_readonly("date", [](const StrategySignal& signal) { return formatDate(signal.date); })
+        .def_property_readonly("target_kind", [](const StrategySignal& signal) {
+            return std::holds_alternative<TargetWeights>(signal.target) ? TargetKind::WEIGHTS : TargetKind::QUANTITIES;
+        })
+        .def_property_readonly("targets", [](const StrategySignal& signal) {
+            return std::visit([](const auto& target) {
+                std::vector<double> values;
+                values.reserve(target.size());
+                for (std::size_t i = 0; i < target.size(); ++i) values.push_back(target[i]);
+                return values;
+            }, signal.target);
+        });
     py::enum_<OrderSide>(module, "OrderSide")
         .value("BUY", OrderSide::BUY).value("SELL", OrderSide::SELL);
     py::enum_<OrderRejectionReason>(module, "OrderRejectionReason")
@@ -59,6 +73,7 @@ void bindResults(py::module_& module) {
         .def("__len__", [](const AccountEventLog& log) { return log.events().size(); });
     py::class_<PerformanceMetrics>(module, "PerformanceMetrics")
         .def_readonly("total_return", &PerformanceMetrics::total_return)
+        .def_readonly("annual_return", &PerformanceMetrics::annual_return)
         .def_readonly("max_drawdown", &PerformanceMetrics::max_drawdown)
         .def_readonly("volatility", &PerformanceMetrics::volatility)
         .def_readonly("sharpe_ratio", &PerformanceMetrics::sharpe_ratio)
@@ -93,6 +108,10 @@ void bindResults(py::module_& module) {
     // Bind the actual engine result. References retain their owning result;
     // sequence conversions happen only when their properties are accessed.
     py::class_<BacktestResult>(module, "BacktestResult")
+        .def_property_readonly("signals", [](const BacktestResult& result) { return entries(result.signals()); })
+        .def_property_readonly("instruments", [](const BacktestResult& result) { return entries(result.instruments()); })
+        .def_property_readonly("signals_recorded", &BacktestResult::signalsRecorded)
+        .def_property_readonly("bars_per_year", &BacktestResult::barsPerYear)
         .def_property_readonly("dates", [](const BacktestResult& result) {
             std::vector<std::string> dates;
             for (const auto date : result.dates()) dates.push_back(formatDate(date));

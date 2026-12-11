@@ -62,15 +62,21 @@ StrategyDecision SmaCrossoverStrategy::onBar(const StrategyContext& context) {
         computeSma(short_window_, context) >
         computeSma(long_window_, context);
 
-    if (previous_signal_.has_value() &&
-        *previous_signal_ == invested) {
-        return std::nullopt;
+    if (context.hasTradingState()) {
+        const double held = context.positionQuantity(instrument_index_);
+        const double pending = context.pendingQuantity(instrument_index_);
+        if (invested ? (held >= 0.0 && pending >= 0.0 && (held > 0.0 || pending > 0.0))
+                     : (held == 0.0 && pending == 0.0)) {
+            return std::nullopt;
+        }
+    } else {
+        if (previous_signal_ && *previous_signal_ == invested) return std::nullopt;
+        previous_signal_ = invested;
     }
 
     TargetWeights out;
     out.assign(context.numInstruments(), 0.0);
     out[instrument_index_] = invested ? 1.0 : 0.0;
 
-    previous_signal_ = invested;
     return PortfolioTarget{std::move(out)};
 }

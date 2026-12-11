@@ -207,3 +207,20 @@ TEST(BacktestResultTest, RejectsMisalignedDatesAndCurve) {
         std::invalid_argument
     );
 }
+
+TEST(PerformanceMetricsTest, AnnualReturnUsesGeometricGrowthAndReturnIntervals) {
+    const std::vector<double> curve{100., 110., 121.};
+    const auto monthly = computePerformanceMetrics(curve, 12.);
+    ASSERT_TRUE(monthly.annual_return);
+    EXPECT_NEAR(*monthly.annual_return, std::pow(1.1, 12.) - 1., 1e-12);
+    const auto twoBarsPerYear = computePerformanceMetrics(curve, 2.);
+    EXPECT_NEAR(*twoBarsPerYear.annual_return, .21, 1e-12);
+    EXPECT_FALSE(computePerformanceMetrics(std::vector<double>{100.}).annual_return);
+    EXPECT_FALSE(computePerformanceMetrics(std::vector<double>{}).annual_return);
+}
+
+TEST(PerformanceMetricsTest, UnrepresentableAnnualizationDoesNotInvalidateFiniteTotalReturn) {
+    const auto metrics = computePerformanceMetrics(std::vector<double>{1., 1e100});
+    EXPECT_TRUE(std::isfinite(metrics.total_return));
+    EXPECT_FALSE(metrics.annual_return);
+}

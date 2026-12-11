@@ -72,6 +72,24 @@ void bindExecution(py::module_& module) {
         }), py::arg("dates"), py::arg("instruments"), py::arg("open"), py::arg("high"),
             py::arg("low"), py::arg("close"), py::arg("volume"))
         .def_property_readonly("num_bars", &HistoricalMarketData::numDates)
+        .def_property_readonly("dates", [](const HistoricalMarketData& data) {
+            std::vector<std::string> dates;
+            for (std::size_t bar = 0; bar < data.numDates(); ++bar) dates.push_back(formatDate(data.date(bar)));
+            return dates;
+        })
+        .def("ohlcv", [](const HistoricalMarketData& data, const py::object& instrument) {
+            const auto slot = py::isinstance<py::str>(instrument)
+                ? data.instrumentIndex(instrument.cast<std::string>()) : instrument.cast<std::size_t>();
+            if (slot >= data.numInstruments()) throw py::index_error("Instrument index out of range");
+            py::array_t<double> result({static_cast<py::ssize_t>(data.numDates()), py::ssize_t{5}});
+            auto values = result.mutable_unchecked<2>();
+            for (std::size_t i = 0; i < data.numDates(); ++i) {
+                const auto bar = data.bar(i, slot);
+                values(i, 0) = bar.open; values(i, 1) = bar.high; values(i, 2) = bar.low;
+                values(i, 3) = bar.close; values(i, 4) = bar.volume;
+            }
+            return result;
+        }, py::arg("instrument"))
         .def_property_readonly("instruments", &HistoricalMarketData::instrumentIds);
     bindNativeStrategy<MeanReversionStrategy>(module, "MeanReversionStrategy")
         .def(py::init<std::size_t, std::size_t, double, double>(),

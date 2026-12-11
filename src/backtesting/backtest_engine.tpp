@@ -80,6 +80,7 @@ BacktestResult BacktestEngine::run(
     AccountEventLog account_event_log;
 
     ExecutionLog execution_log;
+    std::vector<StrategySignal> signals;
     execution_log.reserve(num_bars);
 
     std::vector<Date> dates;
@@ -173,7 +174,8 @@ BacktestResult BacktestEngine::run(
         // behind it, never a later one. nullopt means HOLD: preserve working
         // orders. A present decision carries a complete weight/quantity target,
         // including zero targets for FLATTEN. No output survives from a prior bar.
-        if (auto decision = strategy.onBar(StrategyContext{market_data, bar})) {
+        if (auto decision = strategy.onBar(StrategyContext{market_data, bar, account, valuation, pending_orders})) {
+            if (config_.record_signals) signals.push_back({bar, market_data.date(bar), *decision});
 
             // Phase 7 (FR-10). The generator reconciles the target against
             // the position AND what is still working, and returns every
@@ -218,6 +220,7 @@ BacktestResult BacktestEngine::run(
         std::move(rejections),
         std::move(account_event_log),
         std::move(risk_history),
-        std::move(trading_activity_history)
+        std::move(trading_activity_history),
+        std::move(signals), market_data.instrumentIds(), config_.record_signals
     };
 }
