@@ -24,7 +24,9 @@ universe = bt.InstrumentUniverse(["MSFT"], registry)
 graph = bt.GraphBuilder()
 graph.set_output({"MSFT": graph.constant(0.0)})
 data = bt.HistoricalMarketData(["2024-01-01"], ["MSFT"], [100.], [100.], [100.], [100.], [1.])
-result = bt.BacktestEngine().run(bt.GraphStrategy(graph.compile(universe)), universe, data)
+strategy = graph.compile(universe)
+assert isinstance(strategy, bt.GraphStrategy)
+result = bt.BacktestEngine().run(strategy, universe, data)
 assert result.final_valuation.equity == 100000
 try:
     plotting.equity(result)

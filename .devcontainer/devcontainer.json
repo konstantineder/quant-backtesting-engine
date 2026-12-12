@@ -1,0 +1,41 @@
+{
+  "name": "Backtesting Engine",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "overrideCommand": true,
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv-container/bin/python",
+        "python.testing.pytestEnabled": true,
+        "python.testing.unittestEnabled": false,
+        "python.testing.pytestArgs": [
+          "test/python"
+        ],
+        "cmake.useCMakePresets": "never",
+        "cmake.buildDirectory": "${workspaceFolder}/build-container",
+        "cmake.configureSettings": {
+          "BUILD_TESTING": "ON",
+          "BUILD_PYTHON_BINDINGS": "ON",
+          "Python_EXECUTABLE": "${workspaceFolder}/.venv-container/bin/python"
+        },
+        "cmake.ctest.testExplorerIntegrationEnabled": true,
+        "python.envFile": "${workspaceFolder}/.vscode/container.env",
+        "python.terminal.useEnvFile": true
+      }
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "remoteEnv": {
+    "PYTHONPATH": "${containerWorkspaceFolder}/build-container/python:${containerWorkspaceFolder}/examples"
+  }
+}

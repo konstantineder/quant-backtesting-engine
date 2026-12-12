@@ -1,0 +1,92 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python example – C++ debugging",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/.venv-container/bin/python",
+      "args": [
+        "${file}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "stopAtEntry": false,
+      "externalConsole": false,
+      "environment": [
+        {
+          "name": "PYTHONPATH",
+          "value": "${workspaceFolder}/build-container/python:${workspaceFolder}/examples"
+        },
+        {
+          "name": "MPLBACKEND",
+          "value": "Agg"
+        }
+      ],
+      "setupCommands": [
+        {
+          "text": "set disable-randomization off",
+          "ignoreFailures": false
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": false
+        }
+      ],
+      "preLaunchTask": "Build engine and bindings"
+    },
+    {
+      "name": "Python example – Python debugging",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/.venv-container/bin/python",
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/build-container/python:${workspaceFolder}/examples",
+        "MPLBACKEND": "Agg"
+      },
+      "preLaunchTask": "Build engine and bindings"
+    },
+    {
+      "name": "Debug unit tests",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-container/portfolio_tests",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "environment": [],
+      "externalConsole": false,
+      "MIMode": "gdb",
+      "preLaunchTask": "Build engine and bindings",
+      "miDebuggerPath": "/usr/bin/gdb"
+    },
+    {
+      "name": "Debug unit tests (filtered)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-container/portfolio_tests",
+      "args": [
+        "--gtest_filter=${input:gtestFilter}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "environment": [],
+      "externalConsole": false,
+      "MIMode": "gdb",
+      "preLaunchTask": "Build engine and bindings",
+      "miDebuggerPath": "/usr/bin/gdb"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "gtestFilter",
+      "type": "promptString",
+      "description": "gtest filter (e.g. PerformanceMetrics*)",
+      "default": "*"
+    }
+  ]
+}

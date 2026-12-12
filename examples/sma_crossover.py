@@ -2,7 +2,12 @@
 import backtesting as bt
 
 
-def sma_crossover(instrument="AAPL", short_window=5, long_window=20, universe: bt.InstrumentUniverse | None = None):
+def sma_crossover(
+    instrument="AAPL", 
+    short_window=5, 
+    long_window=20, 
+    universe: bt.InstrumentUniverse | None = None
+) -> bt.GraphStrategy:
     if not 0 < short_window < long_window:
         raise ValueError("Requires 0 < short_window < long_window")
     

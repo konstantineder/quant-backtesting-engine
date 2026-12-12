@@ -1,0 +1,48 @@
+{
+  "cmake.sourceDirectory": "${workspaceFolder}",
+  "cmake.useCMakePresets": "never",
+  "cmake.buildDirectory": "${workspaceFolder}/build-container",
+  "cmake.defaultBuildTarget": "all",
+  "cmake.parallelJobs": 2,
+  "cmake.configureSettings": {
+    "BUILD_TESTING": "ON",
+    "BUILD_PYTHON_BINDINGS": "ON",
+    "Python_EXECUTABLE": "${workspaceFolder}/.venv-container/bin/python"
+  },
+  "cmake.buildBeforeRun": true,
+  "cmake.configureOnOpen": true,
+  "cmake.ctest.testExplorerIntegrationEnabled": true,
+
+  // IntelliSense takes its flags from the CMake build. Headers that no
+  // translation unit in the build includes yet have no entry there, so the
+  // defaults below have to name C++20 as well -- otherwise std::span,
+  // operator<=> and std::chrono::sys_days do not parse and the members
+  // declared with them look as though they did not exist.
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build-container/compile_commands.json",
+  "C_Cpp.default.cppStandard": "c++20",
+  // The fetched dependencies live under the build directory, so a header
+  // outside the build needs them spelt out here too -- Eigen is reached
+  // through historical_market_data.hpp.
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/src",
+    "${workspaceFolder}/build-container/_deps/eigen-src",
+    "${workspaceFolder}/build-container/_deps/magic_enum-src/include"
+  ],
+
+  // Use the environment containing the compiled CPython 3.13 extension.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv-container/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "python.envFile": "${workspaceFolder}/.vscode/container.env",
+  "python.terminal.useEnvFile": true,
+  "python.analysis.enableEditableInstalls": true,
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/python",
+    "${workspaceFolder}/examples"
+  ],
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": [
+    "test/python"
+  ],
+  "python-envs.pythonProjects": []
+}

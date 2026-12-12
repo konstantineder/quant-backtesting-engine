@@ -1,0 +1,64 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+install_manifest.txt
+compile_commands.json
+_deps/
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.gcda
+*.gcno
+*.profraw
+*.dSYM/
+
+# Editors / tooling
+.cache/
+.ccls-cache/
+.idea/
+*.swp
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# Git
+
+# Python development
+.venv*/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+benchmarks/data/.yfinance-cache/
+
+# Benchmarks
+benchmarks/data/
+
+
+# Python distribution and plotting artifacts
+dist/
+*.png
+*.svg

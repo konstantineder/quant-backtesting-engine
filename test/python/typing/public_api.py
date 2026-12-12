@@ -33,6 +33,12 @@ def build_expression(graph: bt.GraphBuilder) -> bt.Expression:
     return price.returns()
 
 
+def compile_graph(graph: bt.GraphBuilder, universe: bt.InstrumentUniverse) -> bt.GraphStrategy:
+    strategy = graph.compile(universe)
+    assert_type(strategy, bt.GraphStrategy)
+    return strategy
+
+
 class QuantityCallback:
     def on_bar(self, context: bt.StrategyContext) -> bt.TargetQuantities | None:
         assert_type(context.cash, float)

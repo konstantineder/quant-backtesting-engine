@@ -9,7 +9,7 @@ from compare_strategies import load_csv
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", type=Path, default=Path(__file__).resolve().parents[1] / "benchmarks/data/MSFT.csv")
+    parser.add_argument("--csv", type=Path, default=Path(__file__).resolve().parent / "data/MSFT.csv")
     parser.add_argument("--instrument", default="MSFT")
     parser.add_argument("--output", type=Path, default=Path("backtest-overview.svg"))
     parser.add_argument("--panels", nargs="+", choices=("prices", "equity", "drawdown", "performance"),

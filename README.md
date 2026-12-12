@@ -47,6 +47,67 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+## Development in VS Code / Dev Container
+
+Open the repository with **Dev Containers: Rebuild and Reopen in Container**.
+The setup creates `.venv-container` with development dependencies and removes
+the editable package installation: CMake builds the package used during development.
+
+1. Select the container GCC kit with **CMake: Select a Kit**.
+2. Select **Debug** or **Release** with **CMake: Select Variant**, then configure.
+3. Open an executable Python example and select a launch configuration:
+   - **Python example – C++ debugging**: F5 starts Python under GDB for C++ breakpoints.
+   - **Python example – Python debugging**: F5 enables Python breakpoints.
+   - **Run Without Debugging** runs the selected configuration without a debugger.
+
+Both configurations build all CMake targets before launch. The selected variant
+applies to the engine, GoogleTests and pybind11 extension together. Debugging
+Python and C++ simultaneously requires attaching both debuggers to the same process.
+
+The generated `.vscode/container.env` and launch environment point Python to
+`build-container/python`. **Run Python File**, **Debug Python File**, pytest and
+new Python terminals use this package too; the plain file buttons do not build it
+first, so run **CMake: Build** after source changes. Restart existing terminals
+after setup. Initial configuration/build requires network access for dependencies.
+
+The workspace `.vscode` configuration targets the Linux Dev Container; use a
+separate local configuration when developing directly on macOS.
+Do not install the package editable inside this environment: use the CMake build.
+The pip installation and root Dockerfile remain the packaging/release workflows.
+
+## Docker
+
+Build the Linux image from the repository root (the initial build needs network access):
+
+```bash
+docker buildx build --platform linux/amd64 --load -t quant-backtesting-engine:dev .
+mkdir -p outputs
+docker run --rm --platform linux/amd64 --network none \
+  --user "$(id -u):$(id -g)" \
+  --mount type=bind,src="$(pwd)/outputs",dst=/output \
+  quant-backtesting-engine:dev
+```
+
+The report is saved to `outputs/backtest-overview.svg`. The image includes a frozen
+MSFT daily dataset in `examples/data/`; running it needs no downloads. `--user`
+makes the mounted output writable as your host user on Linux and macOS. Without
+this override the container runs as the non-root user `runner` (UID 10001).
+
+Run the deterministic native/Python backtest and SVG smoke test offline:
+
+```bash
+docker run --rm --platform linux/amd64 --network none \
+  --user "$(id -u):$(id -g)" \
+  --mount type=bind,src="$(pwd)/outputs",dst=/output \
+  --entrypoint python quant-backtesting-engine:dev /app/smoke_test.py
+```
+
+Arguments after the image name replace the default report arguments, for example
+`--benchmark --output /output/comparison.svg`. To use another CSV, mount its directory
+and pass `--csv /path/in/container/data.csv --instrument SYMBOL --output /output/report.svg`.
+The runtime contains the installed package and Linux native extension; compilers
+are confined to the builder stage.
+
 ## Python example
 
 OHLCV arrays have shape `(dates, instruments)`; one-dimensional arrays are accepted for a single instrument. Dates must be strictly increasing and instrument order must match the universe.
