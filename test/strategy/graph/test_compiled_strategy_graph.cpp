@@ -73,17 +73,21 @@ void expectNodesPreserved(const StrategyGraph& source, const CompiledStrategyGra
                 ASSERT_NE(compiled, nullptr);
                 EXPECT_EQ(compiled->instrument, universe.index(original.instrument));
                 EXPECT_EQ(compiled->field, original.field);
-            } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
-                std::visit([&](const auto& config) {
-                    using C = std::decay_t<decltype(config)>;
-                    if constexpr (std::is_same_v<C, LagConfig>) {
-                        EXPECT_EQ(std::get<CompiledLagNode>(plan.nodes()[offset]).input, original.inputs[0]);
-                    } else if constexpr (std::is_same_v<C, SMAConfig>) {
-                        EXPECT_EQ(std::get<CompiledSMANode>(plan.nodes()[offset]).input, original.inputs[0]);
-                    } else {
-                        EXPECT_EQ(std::get<CompiledRollingStdNode>(plan.nodes()[offset]).input, original.inputs[0]);
-                    }
-                }, original.config);
+            } else if constexpr (isTimeSeriesNode<T>) {
+                if constexpr (std::is_same_v<T, LagNode>) {
+                    const auto& compiled = std::get<CompiledLagNode>(plan.nodes()[offset]);
+                    EXPECT_EQ(compiled.input, original.input);
+                    EXPECT_EQ(compiled.periods, original.periods);
+                } else if constexpr (std::is_same_v<T, SMANode>) {
+                    const auto& compiled = std::get<CompiledSMANode>(plan.nodes()[offset]);
+                    EXPECT_EQ(compiled.input, original.input);
+                    EXPECT_EQ(compiled.window, original.window);
+                } else {
+                    const auto& compiled = std::get<CompiledRollingStdNode>(plan.nodes()[offset]);
+                    EXPECT_EQ(compiled.input, original.input);
+                    EXPECT_EQ(compiled.window, original.window);
+                    EXPECT_EQ(compiled.ddof, original.ddof);
+                }
             } else {
                 const auto* compiled = std::get_if<T>(&plan.nodes()[offset]);
                 ASSERT_NE(compiled, nullptr);

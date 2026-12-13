@@ -8,7 +8,7 @@ CompiledStrategyGraph::CompiledStrategyGraph(
     std::vector<ParameterDefinition> parameters,
     CompiledGraphOutput output,
     std::vector<InstrumentId> instrument_ids,
-    TimeSeriesStateLayout state_layout,
+    std::size_t state_count,
     std::vector<std::size_t> required_history,
     std::size_t output_required_history
 ) : nodes_(std::move(nodes)),
@@ -16,11 +16,11 @@ CompiledStrategyGraph::CompiledStrategyGraph(
     parameters_(std::move(parameters)),
     output_(std::move(output)),
     instrument_ids_(std::move(instrument_ids)),
-    state_layout_(std::move(state_layout)),
+    state_count_(state_count),
     required_history_(std::move(required_history)),
     output_required_history_(output_required_history) {}
 
-const TimeSeriesStateLayout& CompiledStrategyGraph::stateLayout() const noexcept { return state_layout_; }
+std::size_t CompiledStrategyGraph::stateCount() const noexcept { return state_count_; }
 std::span<const std::size_t> CompiledStrategyGraph::requiredHistory() const noexcept { return required_history_; }
 std::size_t CompiledStrategyGraph::outputRequiredHistory() const noexcept { return output_required_history_; }
 

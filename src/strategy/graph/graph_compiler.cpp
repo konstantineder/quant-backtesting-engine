@@ -39,7 +39,7 @@ CompiledStrategyGraph GraphCompiler::compile(
     }
     std::vector<CompiledNode> compiled_nodes;
     compiled_nodes.reserve(graph.size());
-    TimeSeriesStateLayout state_layout;
+    std::size_t next_state_index = 0;
     std::vector<std::size_t> history;
     history.reserve(graph.size());
     for (const auto& node : graph.nodes()) {
@@ -48,7 +48,7 @@ CompiledStrategyGraph GraphCompiler::compile(
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, ConstantNode> || std::is_same_v<T, ParameterNode> ||
                           std::is_same_v<T, MarketDataNode>) return 0;
-            else if constexpr (std::is_same_v<T, TimeSeriesNode>) return timeSeriesHistory(value, history, id);
+            else if constexpr (isTimeSeriesNode<T>) return timeSeriesHistory(value, history, id);
             else if constexpr (std::is_same_v<T, NotNode>) return history[value.input.value()];
             else if constexpr (std::is_same_v<T, WhereNode>) {
                 return std::max({history[value.condition.value()], history[value.when_true.value()], history[value.when_false.value()]});
@@ -64,8 +64,8 @@ CompiledStrategyGraph GraphCompiler::compile(
                         ": MarketDataNode instrument is not part of the universe: " +
                         value.instrument.str());
                 }
-            } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
-                return compileTimeSeries(value, state_layout);
+            } else if constexpr (isTimeSeriesNode<T>) {
+                return compileTimeSeries(value, next_state_index);
             } else {
                 return value;
             }
@@ -110,7 +110,7 @@ CompiledStrategyGraph GraphCompiler::compile(
         std::move(types),
         std::vector<ParameterDefinition>(graph.parameters().begin(), graph.parameters().end()),
         std::move(compiled_output),
-        universe.ids(), std::move(state_layout), std::move(history), output_history
+        universe.ids(), next_state_index, std::move(history), output_history
     };
 }
 
@@ -128,7 +128,7 @@ std::vector<ScalarType> GraphCompiler::analyzeTypes(const StrategyGraph& graph) 
                 return scalarTypeOf(graph.parameter(value.parameter).default_value);
             } else if constexpr (std::is_same_v<T, MarketDataNode>) {
                 return ScalarType::DOUBLE;
-            } else if constexpr (std::is_same_v<T, TimeSeriesNode>) {
+            } else if constexpr (isTimeSeriesNode<T>) {
                 return timeSeriesType(value, types, id);
             } else if constexpr (std::is_same_v<T, NotNode>) {
                 require(types[value.input.value()] == ScalarType::BOOL,

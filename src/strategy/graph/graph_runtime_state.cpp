@@ -20,7 +20,8 @@ GraphRuntimeState::GraphRuntimeState(
     std::shared_ptr<const CompiledStrategyGraph> graph,
     std::span<const ParameterOverride> overrides
 ) : graph_(std::move(graph)), parameters_(checkedGraph(graph_), overrides),
-    validity_(graph_->nodes().size(), 0), time_series_(graph_->stateLayout()) {
+    validity_(graph_->nodes().size(), 0) {
+    initializeStates();
     values_.reserve(graph_->nodes().size());
     for (const auto type : graph_->types()) {
         switch (type) {
@@ -29,6 +30,21 @@ GraphRuntimeState::GraphRuntimeState(
             case ScalarType::BOOL: values_.emplace_back(false); break;
         }
     }
+}
+
+void GraphRuntimeState::initializeStates() {
+    states_.reserve(graph_->stateCount());
+    for (const auto& node : graph_->nodes()) {
+        std::visit([this](const auto& compiled) {
+            if constexpr (requires { compiled.createState(); }) {
+                if (compiled.state_index != states_.size())
+                    throw std::logic_error("Invalid time-series state index");
+                states_.emplace_back(compiled.createState());
+            }
+        }, node);
+    }
+    if (states_.size() != graph_->stateCount())
+        throw std::logic_error("Invalid time-series state count");
 }
 
 const ParameterSet& GraphRuntimeState::parameters() const noexcept {
@@ -44,7 +60,6 @@ bool GraphRuntimeState::isValid(NodeId node) const {
     return validity_[node.value()] != 0;
 }
 std::span<const std::uint8_t> GraphRuntimeState::validity() const noexcept { return validity_; }
-const TimeSeriesRuntimeState& GraphRuntimeState::timeSeries() const noexcept { return time_series_; }
 bool GraphRuntimeState::failed() const noexcept { return failed_; }
 
 Observation readObservation(NodeId node, const GraphRuntimeState& runtime) {

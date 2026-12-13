@@ -4,24 +4,14 @@
 #include <utility>
 
 namespace strategy::dsl {
-namespace {
-
-Expression makeTimeSeries(const Expression& input, TimeSeriesConfig config) {
-    return detail::ExpressionAccess::timeSeries(input, std::move(config));
-}
-
-} // namespace
-
 Expression lag(const Expression& input, std::size_t periods) {
-    return makeTimeSeries(input, LagConfig{periods});
+    return detail::ExpressionAccess::add(input, LagNode{input.nodeId(), periods});
 }
-
 Expression sma(const Expression& input, std::size_t window) {
-    return makeTimeSeries(input, SMAConfig{window});
+    return detail::ExpressionAccess::add(input, SMANode{input.nodeId(), window});
 }
-
 Expression rollingStd(const Expression& input, std::size_t window, std::size_t ddof) {
-    return makeTimeSeries(input, RollingStdConfig{window, ddof});
+    return detail::ExpressionAccess::add(input, RollingStdNode{input.nodeId(), window, ddof});
 }
 
 Expression returns(const Expression& input, std::size_t periods) {

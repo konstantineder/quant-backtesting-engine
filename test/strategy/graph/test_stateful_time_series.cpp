@@ -6,6 +6,7 @@
 #include "backtesting/backtest_engine.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -36,11 +37,11 @@ std::shared_ptr<const CompiledStrategyGraph> seriesPlan(StrategyGraph graph,std:
 NodeId source(StrategyGraph& graph) {return graph.add(MarketDataNode{InstrumentId{"AAPL"},MarketDataField::VOLUME});}
 }
 
-TEST(TimeSeriesGraphTest, BuilderValidatesArityReferencesAndConfigurationWithoutMutation) {
+TEST(TimeSeriesGraphTest, BuilderValidatesReferencesAndConfigurationWithoutMutation) {
     StrategyGraph graph;
     const auto input=graph.add(ConstantNode{1.0});
-    EXPECT_THROW((void)graph.timeSeries({},LagConfig{1}),std::invalid_argument);
-    EXPECT_THROW((void)graph.timeSeries({input,input},SMAConfig{2}),std::invalid_argument);
+    EXPECT_THROW((void)graph.add(LagNode{input,0}),std::invalid_argument);
+    EXPECT_THROW((void)graph.add(SMANode{input,0}),std::invalid_argument);
     EXPECT_THROW((void)graph.lag(NodeId{1},1),std::out_of_range);
     EXPECT_THROW((void)graph.lag(input,0),std::invalid_argument);
     EXPECT_THROW((void)graph.sma(input,0),std::invalid_argument);
@@ -48,24 +49,25 @@ TEST(TimeSeriesGraphTest, BuilderValidatesArityReferencesAndConfigurationWithout
     EXPECT_EQ(graph.size(),1u);
     EXPECT_EQ(graph.lag(input,1),NodeId{1});
 }
-TEST(TimeSeriesGraphTest, CompilerSpecializesNodesAndAssignsPoolLocalIndices) {
+TEST(TimeSeriesGraphTest, CompilerSpecializesNodesAndAssignsGlobalIndices) {
     StrategyGraph graph;const auto input=source(graph);
     const auto lag=graph.lag(input,2);const auto sma=graph.sma(lag,3);
     const auto stddev=graph.rollingStd(input,4,1);const auto lag2=graph.lag(stddev,1);
     const auto plan=seriesPlan(graph);
     EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag.value()]).input,input);
     EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag.value()]).state_index,0u);
-    EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag2.value()]).state_index,1u);
-    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[sma.value()]).state_index,0u);
-    EXPECT_EQ(std::get<CompiledRollingStdNode>(plan->nodes()[stddev.value()]).state_index,0u);
-    EXPECT_EQ(plan->stateLayout().lag_states[0].periods,2u);
-    EXPECT_EQ(plan->stateLayout().sma_states[0].window,3u);
-    EXPECT_EQ(plan->stateLayout().rolling_std_states[0].ddof,1u);
+    EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag2.value()]).state_index,3u);
+    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[sma.value()]).state_index,1u);
+    EXPECT_EQ(std::get<CompiledRollingStdNode>(plan->nodes()[stddev.value()]).state_index,2u);
+    EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag.value()]).periods,2u);
+    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[sma.value()]).window,3u);
+    EXPECT_EQ(std::get<CompiledRollingStdNode>(plan->nodes()[stddev.value()]).ddof,1u);
+    EXPECT_EQ(plan->stateCount(),4u);
+    EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[lag.value()]).createState().periods(),2u);
+    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[sma.value()]).createState().window(),3u);
+    EXPECT_EQ(std::get<CompiledRollingStdNode>(plan->nodes()[stddev.value()]).createState().ddof(),1u);
     GraphRuntimeState runtime{plan};
-    EXPECT_EQ(runtime.timeSeries().lag_states.size(),2u);
-    EXPECT_EQ(runtime.timeSeries().lag_states[0].buffer.capacity(),2u);
-    EXPECT_EQ(runtime.timeSeries().sma_states[0].buffer.capacity(),3u);
-    EXPECT_EQ(runtime.timeSeries().rolling_std_states[0].buffer.capacity(),4u);
+
 }
 TEST(TimeSeriesGraphTest, NumericInputsProduceDoubleAndBooleanInputsAreRejected) {
     for(int operation=0;operation<3;++operation) {
@@ -127,7 +129,7 @@ TEST(GraphValidityTest, UnselectedStatefulBranchUpdatesAndSharedNodesUpdateOnlyO
     const auto plan=seriesPlan(graph);const GraphEvaluator evaluator{};GraphRuntimeState runtime{plan};
     (void)evaluator.evaluate(StrategyContext{data,0},runtime);
     EXPECT_EQ(evaluator.evaluate(StrategyContext{data,1},runtime)[twice.value()],ScalarValue{4.0});
-    EXPECT_EQ(runtime.timeSeries().lag_states[0].buffer.newest(),Observation{4});
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data,2},runtime)[twice.value()],ScalarValue{8.0});
 }
 TEST(StatefulEvaluationTest, LagSmaStdAndNestedOperationsMatchReferences) {
     const auto data=seriesData({2,4,6,8,10,12});
@@ -310,5 +312,107 @@ TEST(TimeSeriesIntegrationTest, ZeroVarianceIsValidZeroAndProtectedZScoreCanHold
         EXPECT_FALSE(strategy.onBar(StrategyContext{data,0}));
         if(protect) EXPECT_FALSE(strategy.onBar(StrategyContext{data,1}));
         else EXPECT_THROW((void)strategy.onBar(StrategyContext{data,1}),std::domain_error);
+    }
+}
+
+TEST(TimeSeriesStateArchitectureTest, StatelessAndSingleStateGraphsHaveAccurateCounts) {
+    StrategyGraph stateless;
+    const auto constant = stateless.add(ConstantNode{2.0});
+    const auto plain = seriesPlan(stateless, constant);
+    EXPECT_EQ(plain->stateCount(), 0u);
+    GraphRuntimeState runtime(plain);
+    const auto data = seriesData({1, 2});
+    const GraphEvaluator evaluator;
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 0}, runtime)[constant.value()], ScalarValue{2.0});
+    // Stateless runtimes do not impose the stateful consecutive-bar contract.
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 0}, runtime)[constant.value()], ScalarValue{2.0});
+
+    StrategyGraph graph;
+    const auto input = source(graph);
+    const auto mean = graph.sma(input, 2);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto plan = seriesPlan(graph, mean);
+        EXPECT_EQ(plan->stateCount(), 1u);
+        EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[mean.value()]).state_index, 0u);
+    }
+}
+
+TEST(TimeSeriesStateArchitectureTest, InterleavedAndSameTypeNodesHaveIndependentStates) {
+    StrategyGraph graph;
+    const auto input = source(graph);
+    const auto fast = graph.sma(input, 2);
+    const auto constant = graph.add(ConstantNode{1.0});
+    (void)graph.add(AddNode{input, constant});
+    const auto slow = graph.sma(input, 3);
+    const auto past = graph.lag(slow, 1);
+    const auto plan = seriesPlan(graph, past);
+    ASSERT_EQ(plan->stateCount(), 3u);
+    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[fast.value()]).state_index, 0u);
+    EXPECT_EQ(std::get<CompiledSMANode>(plan->nodes()[slow.value()]).state_index, 1u);
+    EXPECT_EQ(std::get<CompiledLagNode>(plan->nodes()[past.value()]).state_index, 2u);
+    GraphRuntimeState runtime(plan);
+    const auto data = seriesData({2, 4, 6, 8});
+    const GraphEvaluator evaluator;
+    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
+        const auto values = evaluator.evaluate(StrategyContext{data, bar}, runtime);
+        EXPECT_EQ(runtime.isValid(fast), bar >= 1);
+        EXPECT_EQ(runtime.isValid(slow), bar >= 2);
+        EXPECT_EQ(runtime.isValid(past), bar >= 3);
+        if (bar == 3) {
+            EXPECT_EQ(values[fast.value()], ScalarValue{7.0});
+            EXPECT_EQ(values[slow.value()], ScalarValue{6.0});
+            EXPECT_EQ(values[past.value()], ScalarValue{4.0});
+        }
+    }
+}
+
+TEST(TimeSeriesStateArchitectureTest, RuntimeCopiesAndFreshInstancesOwnTheirHistories) {
+    StrategyGraph graph;
+    const auto mean = graph.sma(source(graph), 2);
+    const auto plan = seriesPlan(graph, mean);
+    const auto data = seriesData({2, 4, 8, 16});
+    const auto other = seriesData({2, 4, 20, 24});
+    const GraphEvaluator evaluator;
+    GraphRuntimeState first(plan);
+    (void)evaluator.evaluate(StrategyContext{data, 0}, first);
+    (void)evaluator.evaluate(StrategyContext{data, 1}, first);
+    auto copied = first;
+    GraphRuntimeState fresh(plan);
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 2}, first)[mean.value()], ScalarValue{6.0});
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{other, 2}, copied)[mean.value()], ScalarValue{12.0});
+    (void)evaluator.evaluate(StrategyContext{other, 0}, fresh);
+    EXPECT_FALSE(fresh.isValid(mean));
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{data, 3}, first)[mean.value()], ScalarValue{12.0});
+    EXPECT_EQ(evaluator.evaluate(StrategyContext{other, 3}, copied)[mean.value()], ScalarValue{22.0});
+}
+
+TEST(TimeSeriesStateArchitectureTest, ParallelBacktestsCanShareOneImmutablePlan) {
+    StrategyGraph graph;
+    const auto input = source(graph);
+    const auto mean = graph.sma(input, 2);
+    const auto target = graph.lag(mean, 1);
+    const auto plan = seriesPlan(graph, target, {}, TargetKind::QUANTITIES);
+    const auto data = seriesData({2, 4, 6, 8, 10, 12});
+    InstrumentRegistry registry;
+    registry.registerInstrument(Equity{"AAPL", "AAPL"});
+    const auto universe = InstrumentUniverse::fromInstrumentIds(data.instrumentIds(), registry);
+    const BacktestEngine engine(BacktestConfig{});
+    const auto run = [&] {
+        GraphStrategy strategy(plan);
+        return engine.run(strategy, universe, data);
+    };
+    const auto reference = run();
+    auto first = std::async(std::launch::async, run);
+    auto second = std::async(std::launch::async, run);
+    for (auto* job : {&first, &second}) {
+        const auto result = job->get();
+        EXPECT_EQ(std::vector<double>(result.equityCurve().begin(), result.equityCurve().end()),
+                  std::vector<double>(reference.equityCurve().begin(), reference.equityCurve().end()));
+        ASSERT_EQ(result.fills().size(), reference.fills().size());
+        for (std::size_t i = 0; i < result.fills().size(); ++i) {
+            EXPECT_EQ(result.fills()[i].quantity(), reference.fills()[i].quantity());
+            EXPECT_EQ(result.fills()[i].price(), reference.fills()[i].price());
+        }
+        EXPECT_EQ(result.finalValuation().net_pnl, reference.finalValuation().net_pnl);
     }
 }

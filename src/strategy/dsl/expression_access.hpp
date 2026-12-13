@@ -12,7 +12,6 @@ struct ExpressionAccess {
     static void requireSameGraph(const Expression& left, const Expression& right);
     static Expression add(const Expression& anchor, Node node);
     static Expression constant(const Expression& anchor, ScalarLiteral value);
-    static Expression timeSeries(const Expression& input, TimeSeriesConfig config);
 };
 
 } // namespace strategy::dsl::detail

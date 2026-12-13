@@ -1,11 +1,11 @@
 #pragma once
-#include "strategy/graph/scalar_value.hpp"
+#include "strategy/observation.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 
-namespace time_series_detail {
+namespace indicators::detail {
 inline void validateInput(Observation input) {
     if (input && !std::isfinite(*input)) throw std::domain_error("Non-finite time-series input");
 }

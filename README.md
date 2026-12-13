@@ -10,6 +10,7 @@ A C++20 backtesting engine with a typed Python API. Native C++ strategies, compi
 - **Accounting:** long/short positions, reversals, realized/unrealized P&L, financing charges, dividends, and event logs.
 - **Analytics:** equity, drawdown, annualized volatility/Sharpe, exposure, concentration, and turnover.
 - **Graphs:** typed parameters, arithmetic, comparisons, conditions, Lag, incremental SMA, and rolling standard deviation. `returns` composes existing operations.
+- **Indicators:** native SMA, RollingStd and Lag classes with static, batch and incremental APIs, shared by C++ strategies, graphs and Python. See [indicator architecture](docs/architecture/indicators.md).
 - **Python:** pybind11 bindings, type stubs, autocomplete support, and optional equity/drawdown plots.
 
 ## Build and install
@@ -109,6 +110,23 @@ The runtime contains the installed package and Linux native extension; compilers
 are confined to the builder stage.
 
 ## Python example
+
+Standalone indicators are available without constructing a graph:
+
+```python
+from backtesting.indicators import SMA, RollingStd, Lag
+
+mean = SMA.calculate([10.0, 12.0, 14.0])       # 12.0
+series = SMA.batch([10.0, 12.0, 14.0, 16.0], window=3)
+indicator = RollingStd(window=20, ddof=1)
+value = indicator.update(100.0)               # None during warmup
+indicator.reset()                            # Keeps window and ddof
+```
+
+`StatefulSmaCrossoverStrategy` uses incremental indicators and requires consecutive
+bars starting at zero; use `fresh_instance()` for an independent run.
+`StatelessSmaCrossoverStrategy` calculates each window from market history.
+The existing `SmaCrossoverStrategy` name remains an alias of the stateless variant.
 
 OHLCV arrays have shape `(dates, instruments)`; one-dimensional arrays are accepted for a single instrument. Dates must be strictly increasing and instrument order must match the universe.
 

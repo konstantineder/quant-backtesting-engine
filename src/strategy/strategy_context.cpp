@@ -104,6 +104,20 @@ double StrategyContext::close(
     return data_.close(current_index_ - lookback, instrument_index);
 }
 
+std::vector<double> StrategyContext::closePrices(
+    std::size_t instrument_index,
+    std::size_t window
+) const {
+    if (!window) throw std::invalid_argument("window must be positive");
+    if (instrument_index >= numInstruments()) throw std::out_of_range("instrument_index out of range");
+    if (window - 1 > current_index_) throw std::out_of_range("window exceeds available history");
+    std::vector<double> closes;
+    closes.reserve(window);
+    for (std::size_t offset = window; offset > 0; --offset)
+        closes.push_back(data_.close(current_index_ - (offset - 1), instrument_index));
+    return closes;
+}
+
 double StrategyContext::positionQuantity(
     std::size_t instrument_index
 ) const {
