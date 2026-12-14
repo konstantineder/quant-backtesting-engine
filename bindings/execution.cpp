@@ -112,6 +112,7 @@ void bindExecution(py::module_& module) {
         .def_property_readonly("long_window", &StatefulSmaCrossoverStrategy::longWindow);
 
     py::class_<GraphStrategy>(module, "GraphStrategy")
+        .def("fresh_instance", &GraphStrategy::freshInstance)
         .def(py::init([](const CompiledStrategy& compiled, const py::dict& values) {
             const auto parameters = overrides(values);
             return GraphStrategy{compiled.plan, parameters};

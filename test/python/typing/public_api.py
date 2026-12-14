@@ -36,6 +36,8 @@ def build_expression(graph: bt.GraphBuilder) -> bt.Expression:
 def compile_graph(graph: bt.GraphBuilder, universe: bt.InstrumentUniverse) -> bt.GraphStrategy:
     strategy = graph.compile(universe)
     assert_type(strategy, bt.GraphStrategy)
+    assert_type(strategy.fresh_instance(), bt.GraphStrategy)
+    assert_type(graph.compile_plan(universe), bt.CompiledStrategy)
     return strategy
 
 

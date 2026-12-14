@@ -3,6 +3,7 @@
 
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -30,6 +31,16 @@ GraphStrategy::GraphStrategy(
     std::shared_ptr<const CompiledStrategyGraph> graph,
     std::span<const ParameterOverride> overrides
 ) : graph_(std::move(graph)), runtime_(graph_, overrides) {}
+
+GraphStrategy GraphStrategy::freshInstance() const {
+    std::vector<ParameterOverride> overrides;
+    const auto definitions = graph_->parameters();
+    overrides.reserve(definitions.size());
+    for (std::size_t i = 0; i < definitions.size(); ++i) {
+        overrides.push_back({definitions[i].name, runtime_.parameters().value(ParameterId{i})});
+    }
+    return GraphStrategy{graph_, overrides};
+}
 
 StrategyDecision GraphStrategy::onBar(const StrategyContext& context) {
     // Evaluate eagerly even when emission is suppressed. A numerical failure

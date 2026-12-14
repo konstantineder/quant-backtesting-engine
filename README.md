@@ -152,6 +152,12 @@ result = engine.run(strategy, universe, data, execution)
 print(result.final_valuation.equity)
 ```
 
+`compile()` returns a stateful `GraphStrategy`; use `strategy.fresh_instance()`
+for an independent run with the same parameters. For a reusable immutable plan,
+use `plan = graph.compile_plan(universe)`: each `engine.run(plan, ...)` creates
+fresh runtime state. Instantiate `bt.GraphStrategy(plan, overrides={...})` for
+parameter overrides; `plan.evaluate(data)` exposes node values for diagnostics.
+
 Alternatively, pass a fresh native strategy:
 
 ```python

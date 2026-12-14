@@ -96,6 +96,15 @@ void bindEngine(py::module_& module) {
     bindRun<SmaCrossoverStrategy>(engine);
     bindRun<StatefulSmaCrossoverStrategy>(engine);
     bindRun<GraphStrategy>(engine);
+    // A reusable plan creates an independent runtime for each invocation.
+    engine.def("run", [](const BacktestEngine& engine, const CompiledStrategy& compiled,
+                         const InstrumentUniverse& universe, const HistoricalMarketData& data,
+                         const BoundExecutionModel& execution) {
+        GraphStrategy strategy{compiled.plan};
+        py::gil_scoped_release release;
+        return engine.run(strategy, universe, data, execution);
+    }, py::arg("strategy"), py::arg("universe"), py::arg("data"),
+       py::arg("execution_model") = BoundExecutionModel{FixedBpsSlippage{0}, ProportionalCommission{0}});
     bindPythonStrategyRun(engine);
 }
 } // namespace python_api
