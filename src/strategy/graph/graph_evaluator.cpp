@@ -17,7 +17,7 @@ template<typename Exception>
 
 template<typename State>
 Observation updateAtNode(State& state, Observation input, NodeId node) {
-    try { return update(state, input); }
+    try { return state.update(input); }
     catch (const std::domain_error& error) { nodeError<std::domain_error>(node, error.what()); }
     catch (const std::overflow_error& error) { nodeError<std::overflow_error>(node, error.what()); }
 }
@@ -46,7 +46,7 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(
     bool evaluation_started = false;
     try {
         if (runtime.failed_) throw std::logic_error("Stateful runtime failed; construct a fresh runtime");
-        if (!graph.stateLayout().empty() && runtime.last_bar_index_) {
+        if (graph.stateCount() != 0 && runtime.last_bar_index_) {
             const auto bar = context.currentIndex();
             if (bar <= *runtime.last_bar_index_ || bar - *runtime.last_bar_index_ != 1) {
                 throw std::invalid_argument("Stateful graph requires consecutive bar indices");
@@ -79,6 +79,8 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(
                     return evaluate_lag(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, CompiledSMANode>) {
                     return evaluate_sma(value, id, runtime);
+                } else if constexpr (std::is_same_v<T, CompiledEMANode>) {
+                    return evaluate_ema(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, CompiledRollingStdNode>) {
                     return evaluate_rolling_std(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, NotNode>) {
@@ -108,10 +110,10 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(
                 runtime.validity_[i] = 1;
             }
         }
-        if (!graph.stateLayout().empty()) runtime.last_bar_index_ = context.currentIndex();
+        if (graph.stateCount() != 0) runtime.last_bar_index_ = context.currentIndex();
     } catch (...) {
         std::fill(runtime.validity_.begin(), runtime.validity_.end(), 0);
-        if (evaluation_started && !graph.stateLayout().empty()) runtime.failed_ = true;
+        if (evaluation_started && graph.stateCount() != 0) runtime.failed_ = true;
         throw;
     }
     return runtime.values();
@@ -149,21 +151,28 @@ std::optional<ScalarValue> GraphEvaluator::evaluate_market_data(
 std::optional<ScalarValue> GraphEvaluator::evaluate_lag(
     const CompiledLagNode& node, NodeId id, GraphRuntimeState& runtime
 ) {
-    return updateAtNode(runtime.time_series_.lag_states[node.state_index],
+    return updateAtNode(runtime.state<indicators::Lag>(node.state_index),
                         readObservation(node.input, runtime), id);
 }
 
 std::optional<ScalarValue> GraphEvaluator::evaluate_sma(
     const CompiledSMANode& node, NodeId id, GraphRuntimeState& runtime
 ) {
-    return updateAtNode(runtime.time_series_.sma_states[node.state_index],
+    return updateAtNode(runtime.state<indicators::SMA>(node.state_index),
+                        readObservation(node.input, runtime), id);
+}
+
+std::optional<ScalarValue> GraphEvaluator::evaluate_ema(
+    const CompiledEMANode& node, NodeId id, GraphRuntimeState& runtime
+) {
+    return updateAtNode(runtime.state<indicators::EMA>(node.state_index),
                         readObservation(node.input, runtime), id);
 }
 
 std::optional<ScalarValue> GraphEvaluator::evaluate_rolling_std(
     const CompiledRollingStdNode& node, NodeId id, GraphRuntimeState& runtime
 ) {
-    return updateAtNode(runtime.time_series_.rolling_std_states[node.state_index],
+    return updateAtNode(runtime.state<indicators::RollingStd>(node.state_index),
                         readObservation(node.input, runtime), id);
 }
 

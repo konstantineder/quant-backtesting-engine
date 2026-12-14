@@ -35,15 +35,16 @@ add_library(trader STATIC
     src/analytics/trading_activity.cpp
     src/strategy/graph/graph_compiler.cpp
     src/strategy/graph/compiled_strategy_graph.cpp
+    src/strategy/graph/compiled_nodes.cpp
     src/strategy/graph/parameter_set.cpp
     src/strategy/graph/graph_evaluator.cpp
     src/strategy/graph/graph_runtime_state.cpp
-    src/strategy/graph/time_series/lag.cpp
-    src/strategy/graph/time_series/sma.cpp
-    src/strategy/graph/time_series/rolling_std.cpp
-    src/strategy/graph/time_series/time_series_runtime_state.cpp
+    src/strategy/indicators/lag.cpp
+    src/strategy/indicators/sma.cpp
+    src/strategy/indicators/rolling_std.cpp
     src/strategy/graph/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
+    src/strategy/indicators/ema.cpp
     # pair_trading_strategy.cpp is a draft; add it once its own definitions exist.
 )
 
@@ -100,6 +101,8 @@ if(BUILD_TESTING)
         test/strategy/graph/test_stateful_time_series.cpp
         test/strategy/graph/time_series/test_ring_buffer.cpp
         test/strategy/graph/time_series/test_kernels.cpp
+        test/strategy/indicators/test_indicators.cpp
+        test/strategy/indicators/test_ema.cpp
         test/strategy/graph/test_graph_strategy.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp
@@ -160,7 +163,7 @@ if(BUILD_PYTHON_BINDINGS)
     endif()
     find_package(pybind11 CONFIG REQUIRED)
     set_target_properties(trader PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    pybind11_add_module(_backtesting bindings/module.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp bindings/python_strategy.cpp)
+    pybind11_add_module(_backtesting bindings/module.cpp bindings/indicators.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp bindings/python_strategy.cpp)
     target_link_libraries(_backtesting PRIVATE trader)
     set_target_properties(_backtesting PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
     # Mirror the complete Python package for the CMake development build.

@@ -40,26 +40,24 @@ std::shared_ptr<const CompiledStrategyGraph> seriesPlan(StrategyGraph& graph, No
 }
 }
 
-TEST(TimeSeriesDSLTest, ConstructsGenericNodesWithDefaultsAndCompilesToTypedPools) {
+TEST(TimeSeriesDSLTest, ConstructsConcreteNodesWithDefaultsAndGlobalStates) {
     GraphBuilder builder;
     const auto price = builder.close(InstrumentId{"AAPL"});
     const auto previous = lag(price);
     const auto mean = sma(price, 3);
     const auto population = rollingStd(price, 4);
     const auto sample = rollingStd(price, 4, 1);
-    for (const auto& expression : std::array{previous, mean, population, sample}) {
-        const auto& node = std::get<TimeSeriesNode>(builder.graph().node(expression.nodeId()));
-        ASSERT_EQ(node.inputs.size(), 1u);
-        EXPECT_EQ(node.inputs[0], price.nodeId());
-    }
-    EXPECT_EQ(std::get<LagConfig>(std::get<TimeSeriesNode>(builder.graph().node(previous.nodeId())).config).periods, 1u);
-    EXPECT_EQ(std::get<SMAConfig>(std::get<TimeSeriesNode>(builder.graph().node(mean.nodeId())).config).window, 3u);
-    EXPECT_EQ(std::get<RollingStdConfig>(std::get<TimeSeriesNode>(builder.graph().node(population.nodeId())).config).ddof, 0u);
-    EXPECT_EQ(std::get<RollingStdConfig>(std::get<TimeSeriesNode>(builder.graph().node(sample.nodeId())).config).ddof, 1u);
+    EXPECT_EQ(std::get<LagNode>(builder.graph().node(previous.nodeId())).input, price.nodeId());
+    EXPECT_EQ(std::get<SMANode>(builder.graph().node(mean.nodeId())).input, price.nodeId());
+    EXPECT_EQ(std::get<RollingStdNode>(builder.graph().node(population.nodeId())).input, price.nodeId());
+    EXPECT_EQ(std::get<LagNode>(builder.graph().node(previous.nodeId())).periods, 1u);
+    EXPECT_EQ(std::get<SMANode>(builder.graph().node(mean.nodeId())).window, 3u);
+    EXPECT_EQ(std::get<RollingStdNode>(builder.graph().node(population.nodeId())).ddof, 0u);
+    EXPECT_EQ(std::get<RollingStdNode>(builder.graph().node(sample.nodeId())).ddof, 1u);
     const auto plan = seriesPlan(builder.graph(), sample.nodeId());
     EXPECT_TRUE(std::holds_alternative<CompiledLagNode>(plan->nodes()[previous.nodeId().value()]));
     EXPECT_TRUE(std::holds_alternative<CompiledSMANode>(plan->nodes()[mean.nodeId().value()]));
-    EXPECT_EQ(plan->stateLayout().rolling_std_states.size(), 2u);
+    EXPECT_EQ(plan->stateCount(), 4u);
     EXPECT_EQ(plan->outputRequiredHistory(), 3u);
 }
 
@@ -83,9 +81,9 @@ TEST(TimeSeriesDSLTest, ReturnsComposesExistingNodesAndRetainsRequestedPeriod) {
     EXPECT_EQ(std::get<ConstantNode>(builder.graph().node(subtract.right)).value, ScalarValue{1.0});
     const auto& divide = std::get<DivideNode>(builder.graph().node(subtract.left));
     EXPECT_EQ(divide.left, price.nodeId());
-    const auto& history = std::get<TimeSeriesNode>(builder.graph().node(divide.right));
-    EXPECT_EQ(history.inputs[0], price.nodeId());
-    EXPECT_EQ(std::get<LagConfig>(history.config).periods, 2u);
+    const auto& history = std::get<LagNode>(builder.graph().node(divide.right));
+    EXPECT_EQ(history.input, price.nodeId());
+    EXPECT_EQ(history.periods, 2u);
     EXPECT_EQ(builder.graph().size(), 5u);
     const auto plan = seriesPlan(builder.graph(), result.nodeId());
     GraphRuntimeState runtime{plan};

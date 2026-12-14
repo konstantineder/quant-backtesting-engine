@@ -27,6 +27,7 @@ std::shared_ptr<const CompiledStrategyGraph> compile(
 );
 Date parseDate(const std::string& value);
 std::string formatDate(Date value);
+void bindIndicators(py::module_& module);
 void bindStrategy(py::module_& module);
 void bindResults(py::module_& module);
 void bindExecution(py::module_& module);

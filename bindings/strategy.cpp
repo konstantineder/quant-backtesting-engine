@@ -147,6 +147,7 @@ void bindStrategy(py::module_& module) {
     }, py::is_operator());
     bindSeries(module, expression, "lag", &lag, py::arg("periods") = 1);
     bindSeries(module, expression, "sma", &sma, py::arg("window"));
+    bindSeries(module, expression, "ema", &ema, py::arg("smoothing_factor"), py::arg("period"));
     bindSeries(module, expression, "rolling_std", &rollingStd, py::arg("window"), py::arg("ddof") = 0);
     bindSeries(module, expression, "returns", &returns, py::arg("periods") = 1);
     module.def("where", &makeWhere, py::arg("condition"), py::arg("when_true"), py::arg("when_false"));

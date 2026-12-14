@@ -13,18 +13,19 @@ from ._backtesting import (
     CompiledStrategy, EmissionMode, ExecutionLog, Expression, OrderRejection,
     OrderRejectionReason, OrderSide, PortfolioRisk, TradingActivitySnapshot,
     Fill, GraphBuilder, HistoricalMarketData, MeanReversionStrategy,
-    SmaCrossoverStrategy, PerformanceMetrics, TargetKind,
-    TradingConstraintMode, lag, returns, rolling_std, sma, where,
+    SmaCrossoverStrategy, StatefulSmaCrossoverStrategy, StatelessSmaCrossoverStrategy, PerformanceMetrics, TargetKind,
+    TradingConstraintMode, lag, returns, rolling_std, sma, ema, where,
     StrategyContext, TargetWeights, TargetQuantities, Bar, StrategySignal,
 )
+from . import indicators as indicators
 from .types import Strategy as Strategy
 from .types import StrategyCallback as StrategyCallback
 
-__all__ = ["Strategy", "StrategyCallback", "StrategyContext", "TargetWeights", "TargetQuantities", "Bar", "StrategySignal", "BacktestConfig", "BacktestEngine", "FinancingConfig", "DividendPayment",
+__all__ = ["indicators", "StatefulSmaCrossoverStrategy", "StatelessSmaCrossoverStrategy", "Strategy", "StrategyCallback", "StrategyContext", "TargetWeights", "TargetQuantities", "Bar", "StrategySignal", "BacktestConfig", "BacktestEngine", "FinancingConfig", "DividendPayment",
            "ExecutionModel", "InstrumentRegistry", "InstrumentUniverse", "GraphStrategy", "AccountEvent", "AccountEventLog", "AccountEventType", "ExecutionLog",
            "OrderRejection", "OrderRejectionReason", "OrderSide", "PortfolioRisk",
            "TradingActivitySnapshot", "AccountValuation", "BacktestResult", "CompiledStrategy", "EmissionMode",
            "Expression", "Fill", "GraphBuilder", "HistoricalMarketData",
            "MeanReversionStrategy", "SmaCrossoverStrategy", "PerformanceMetrics",
            "TargetKind", "TradingConstraintMode", "lag", "returns",
-           "rolling_std", "sma", "where"]
+           "rolling_std", "sma", "ema", "where"]

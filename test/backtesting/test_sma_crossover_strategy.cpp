@@ -356,3 +356,43 @@ TEST(SmaCrossoverStrategyTest, EarlierDecisionRetainsItsTargetAfterLaterEmission
     expectWeights(first, {1, 0});
     expectWeights(second, {0, 0});
 }
+
+TEST(StatefulSmaCrossoverStrategyTest, MatchesStatelessFromFirstWarmupBarThroughSwitches) {
+    const auto data = makeSwitchingData();
+    StatefulSmaCrossoverStrategy streaming(0, kShortWindow, kLongWindow);
+    StatelessSmaCrossoverStrategy batch(0, kShortWindow, kLongWindow);
+    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
+        const auto expected = batch.onBar(StrategyContext{data, bar});
+        const auto actual = streaming.onBar(StrategyContext{data, bar});
+        ASSERT_EQ(actual.has_value(), expected.has_value()) << bar;
+        if (expected) {
+            const auto& wanted = std::get<TargetWeights>(*expected);
+            const auto& got = std::get<TargetWeights>(*actual);
+            ASSERT_EQ(got.size(), wanted.size());
+            for (std::size_t slot = 0; slot < wanted.size(); ++slot) EXPECT_EQ(got[slot], wanted[slot]);
+        }
+    }
+    auto fresh = streaming.freshInstance();
+    EXPECT_FALSE(fresh.onBar(StrategyContext{data, 0}));
+    EXPECT_THROW((void)streaming.onBar(StrategyContext{data, 0}), std::invalid_argument);
+}
+
+TEST(StatefulSmaCrossoverStrategyTest, RejectsSkippedAndRepeatedBarsWithoutAdvancing) {
+    const auto data = makeRisingData();
+    StatefulSmaCrossoverStrategy streaming(0, 1, 2);
+    EXPECT_THROW((void)streaming.onBar(StrategyContext{data, 1}), std::invalid_argument);
+    EXPECT_FALSE(streaming.onBar(StrategyContext{data, 0}));
+    EXPECT_THROW((void)streaming.onBar(StrategyContext{data, 0}), std::invalid_argument);
+    EXPECT_THROW((void)streaming.onBar(StrategyContext{data, 2}), std::invalid_argument);
+    expectWeights(streaming.onBar(StrategyContext{data, 1}), {1, 0});
+}
+
+TEST(StrategyContextHistoryTest, IncludesCurrentBarAndReturnsChronologicalPrices) {
+    const auto data = makeRisingData();
+    const StrategyContext first(data, 0), last(data, 4);
+    EXPECT_EQ(first.closePrices(0, 1), (std::vector<double>{100}));
+    EXPECT_EQ(last.closePrices(0, 3), (std::vector<double>{102, 103, 104}));
+    EXPECT_THROW((void)first.closePrices(0, 2), std::out_of_range);
+    EXPECT_THROW((void)first.closePrices(0, 0), std::invalid_argument);
+    EXPECT_THROW((void)last.closePrices(2, 1), std::out_of_range);
+}

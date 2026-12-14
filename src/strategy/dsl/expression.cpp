@@ -37,12 +37,6 @@ Expression ExpressionAccess::constant(const Expression& anchor, ScalarLiteral va
     return add(anchor, ConstantNode{value.value()});
 }
 
-Expression ExpressionAccess::timeSeries(const Expression& input, TimeSeriesConfig config) {
-    const auto& owner = state(input);
-    const auto id = owner->graph.timeSeries({input.nodeId()}, std::move(config));
-    return Expression{owner, id};
-}
-
 } // namespace detail
 
 using detail::ExpressionAccess;

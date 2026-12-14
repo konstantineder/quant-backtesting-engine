@@ -50,6 +50,12 @@ public:
         std::size_t lookback = 0
     ) const;
 
+    // Oldest to newest, including the current bar; owns its storage.
+    std::vector<double> closePrices(
+        std::size_t instrument_index,
+        std::size_t window
+    ) const;
+
     bool inPosition(
         std::size_t instrument_index
     ) const;

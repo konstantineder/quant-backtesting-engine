@@ -94,6 +94,7 @@ void bindEngine(py::module_& module) {
             "A detached configuration snapshot; changes do not affect this engine.");
     bindRun<MeanReversionStrategy>(engine);
     bindRun<SmaCrossoverStrategy>(engine);
+    bindRun<StatefulSmaCrossoverStrategy>(engine);
     bindRun<GraphStrategy>(engine);
     bindPythonStrategyRun(engine);
 }

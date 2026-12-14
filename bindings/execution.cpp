@@ -104,6 +104,13 @@ void bindExecution(py::module_& module) {
         .def_property_readonly("short_window", &SmaCrossoverStrategy::shortWindow)
         .def_property_readonly("long_window", &SmaCrossoverStrategy::longWindow);
 
+    module.attr("StatelessSmaCrossoverStrategy") = module.attr("SmaCrossoverStrategy");
+    bindNativeStrategy<StatefulSmaCrossoverStrategy>(module, "StatefulSmaCrossoverStrategy")
+        .def(py::init<std::size_t, std::size_t, std::size_t>(),
+             py::arg("instrument_index"), py::arg("short_window"), py::arg("long_window"))
+        .def_property_readonly("short_window", &StatefulSmaCrossoverStrategy::shortWindow)
+        .def_property_readonly("long_window", &StatefulSmaCrossoverStrategy::longWindow);
+
     py::class_<GraphStrategy>(module, "GraphStrategy")
         .def(py::init([](const CompiledStrategy& compiled, const py::dict& values) {
             const auto parameters = overrides(values);

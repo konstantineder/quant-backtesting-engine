@@ -5,7 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._backtesting import (
-    CompiledStrategy, GraphStrategy, MeanReversionStrategy, SmaCrossoverStrategy,
+    CompiledStrategy, GraphStrategy, MeanReversionStrategy, SmaCrossoverStrategy, StatefulSmaCrossoverStrategy,
     StrategyContext, TargetWeights, TargetQuantities,
 )
 
@@ -19,4 +19,4 @@ class StrategyCallback(Protocol):
     def on_bar(self, context: StrategyContext) -> TargetWeights | TargetQuantities | None: ...
 
 
-Strategy: TypeAlias = CompiledStrategy | GraphStrategy | MeanReversionStrategy | SmaCrossoverStrategy | StrategyCallback
+Strategy: TypeAlias = CompiledStrategy | GraphStrategy | MeanReversionStrategy | SmaCrossoverStrategy | StatefulSmaCrossoverStrategy | StrategyCallback

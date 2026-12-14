@@ -75,3 +75,12 @@ def plot_report(data: bt.HistoricalMarketData, result: bt.BacktestResult,
     assert_type(plotting.prices(result, data, instrument=0), Axes)
     return plotting.overview(result, data=data, benchmark=benchmark,
                              panels=("prices", "equity", "performance"))
+
+
+def use_indicators(values: list[float | None]) -> None:
+    from backtesting.indicators import SMA, RollingStd, Lag
+    assert_type(SMA.calculate(values), float | None)
+    assert_type(SMA.batch(values, 3), list[float | None])
+    assert_type(RollingStd(3, 1).update(None), float | None)
+    assert_type(Lag(2).value, float | None)
+    assert_type(bt.StatefulSmaCrossoverStrategy(0, 2, 4).fresh_instance(), bt.StatefulSmaCrossoverStrategy)

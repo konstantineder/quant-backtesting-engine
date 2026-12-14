@@ -1,4 +1,4 @@
-#include "strategy/graph/time_series/ring_buffer.hpp"
+#include "strategy/ring_buffer.hpp"
 #include "strategy/graph/scalar_value.hpp"
 #include <gtest/gtest.h>
 #include <iterator>

@@ -10,6 +10,7 @@ namespace strategy::dsl {
 // compilation, numerical evaluation and warm-up retain their existing semantics.
 [[nodiscard]] Expression lag(const Expression& input, std::size_t periods = 1);
 [[nodiscard]] Expression sma(const Expression& input, std::size_t window);
+[[nodiscard]] Expression ema(const Expression& input, double smoothing_factor, std::size_t period);
 [[nodiscard]] Expression rollingStd(
     const Expression& input, std::size_t window, std::size_t ddof = 0
 );

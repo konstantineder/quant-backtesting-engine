@@ -9,7 +9,7 @@ import numpy as np
 import backtesting as bt
 
 
-class PythonMeanReversionStrategy:
+class PythonMeanReversionStrategy(bt.StrategyCallback):
     def __init__(self, instrument_index: int = 0, window: int = 20,
                  entry: float = 2.0, exit: float = 0.5):
         if window < 2 or not (math.isfinite(entry) and math.isfinite(exit) and entry > exit >= 0):
@@ -55,23 +55,34 @@ class PythonMeanReversionStrategy:
         return bt.TargetWeights(weights)
 
 
-class PythonSmaCrossoverStrategy:
+class PythonSmaCrossoverStrategy(bt.StrategyCallback):
     def __init__(self, instrument_index: int = 0, short_window: int = 5, long_window: int = 20):
         if not 0 < short_window < long_window:
             raise ValueError("Requires 0 < short_window < long_window")
         self.instrument_index = instrument_index
-        self.short_window = short_window
-        self.long_window = long_window
+        self.sma_short = bt.indicators.SMA(short_window)
+        self.sma_long = bt.indicators.SMA(long_window)
+        self._last_bar_index: int | None = None
+
+    def short_window(self) -> int:
+        return self.sma_short.window
+
+    def long_window(self) -> int:
+        return self.sma_long.window
 
     def on_bar(self, context: bt.StrategyContext) -> bt.TargetWeights | None:
         if not 0 <= self.instrument_index < context.num_instruments:
             raise IndexError("instrument_index out of range for market data")
-        if context.bar_index < self.long_window - 1:
+        expected_bar = 0 if self._last_bar_index is None else self._last_bar_index + 1
+        if context.bar_index != expected_bar:
+            raise ValueError("Stateful SMA requires consecutive bars starting at zero; use a fresh instance")
+        # Feed one current observation to each indicator, including warmup bars.
+        price = context.close(self.instrument_index)
+        short = self.sma_short.update(price)
+        long = self.sma_long.update(price)
+        self._last_bar_index = context.bar_index
+        if short is None or long is None:
             return None
-        prices = context.close_history(self.instrument_index, self.long_window)
-        # Match the native policy's newest-to-oldest double accumulation order.
-        short = sum(float(price) for price in prices[-self.short_window:][::-1]) / self.short_window
-        long = sum(float(price) for price in prices[::-1]) / self.long_window
         invested = short > long
         held = context.position_quantity(self.instrument_index)
         pending = context.pending_quantity(self.instrument_index)
@@ -84,7 +95,7 @@ class PythonSmaCrossoverStrategy:
         return bt.TargetWeights(weights)
 
 
-class PythonMeanReversionPairtradingStrategy:
+class PythonMeanReversionPairtradingStrategy(bt.StrategyCallback):
     """Rolling OLS signals with fixed entry quantities until mean-reversion exit.
 
     Fit on the preceding window, excluding the signal bar. Size is one unit of

@@ -21,7 +21,7 @@ public:
     const CompiledGraphOutput& output() const noexcept;
     [[nodiscard]]
     std::span<const InstrumentId> instrumentIds() const noexcept;
-    [[nodiscard]] const TimeSeriesStateLayout& stateLayout() const noexcept;
+    [[nodiscard]] std::size_t stateCount() const noexcept;
     [[nodiscard]] std::span<const std::size_t> requiredHistory() const noexcept;
     [[nodiscard]] std::size_t outputRequiredHistory() const noexcept;
 
@@ -34,7 +34,7 @@ private:
         std::vector<ParameterDefinition> parameters,
         CompiledGraphOutput output,
         std::vector<InstrumentId> instrument_ids,
-        TimeSeriesStateLayout state_layout,
+        std::size_t state_count,
         std::vector<std::size_t> required_history,
         std::size_t output_required_history
     );
@@ -44,7 +44,7 @@ private:
     std::vector<ParameterDefinition> parameters_;
     CompiledGraphOutput output_;
     std::vector<InstrumentId> instrument_ids_;
-    TimeSeriesStateLayout state_layout_;
+    std::size_t state_count_;
     std::vector<std::size_t> required_history_;
     std::size_t output_required_history_;
 };

@@ -131,31 +131,45 @@ void measure(std::ostream& output, const std::string& name, std::size_t window,
     std::cerr << name << " window=" << window << " instruments=" << instruments << ": " << times[3] << " ns/op\n";
 }
 
-template<typename State, typename Config>
-void kernel(std::ostream& output, const std::string& name, const Config& config,
-            std::size_t window, const std::vector<double>& prices, std::size_t batch, bool rebuild = false) {
+template<typename State>
+void kernel(std::ostream& output, const std::string& name, std::size_t periods,
+            std::size_t window, const std::vector<double>& prices, std::size_t batch) {
     measure(output, name, window, 1, prices.size() * batch, [&] {
         std::vector<State> states;
         states.reserve(batch);
         for (std::size_t i = 0; i < batch; ++i) {
-            states.emplace_back(config);
-            for (std::size_t j = 0; j < window; ++j) (void)update(states.back(), prices[j % prices.size()]);
-            if constexpr (!std::is_same_v<State, LagState>) states.back().updates_since_rebuild = 0;
+            states.emplace_back(periods);
+            for (std::size_t j = 0; j < window; ++j) (void)states.back().update(prices[j % prices.size()]);
         }
         return states;
     }, [&](auto& states) {
         double sum = 0;
         for (auto& state : states) {
             for (const auto price : prices) {
-                if constexpr (!std::is_same_v<State, LagState>) {
-                    if (rebuild) state.updates_since_rebuild = std::max<std::size_t>(window, 4096) - 1;
-                }
-                const auto result = update(state, price);
+                const auto result = state.update(price);
                 sum += result.value_or(0);
             }
         }
         return sum;
     });
+}
+
+// Measure the public stateless API rather than mutating private rebuild counters.
+template<typename Indicator>
+void calculation(std::ostream& output, const std::string& name, std::size_t window,
+                 const std::vector<double>& prices, std::size_t batch) {
+    measure(output, name, window, 1, prices.size() * batch,
+        [&] { return std::vector<Observation>(window, prices.front()); },
+        [&](auto& samples) {
+            double sum = 0;
+            for (std::size_t repetition = 0; repetition < batch; ++repetition) {
+                for (std::size_t i = 0; i < prices.size(); ++i) {
+                    samples[i % window] = prices[i];
+                    sum += Indicator::calculate(samples).value_or(0);
+                }
+            }
+            return sum;
+        });
 }
 
 std::shared_ptr<const CompiledStrategyGraph> graph(
@@ -243,7 +257,7 @@ int mainImpl(int argc, char** argv) {
     const auto multiple = data(sources, ids);
     std::vector<double> prices;
     for (const auto& bar : sources[0].bars) prices.push_back(bar.close);
-    // Ordinary kernel samples must stay below the periodic-rebuild interval.
+    // Keep timed streams reasonably short; periodic rebuilds remain included.
     if (prices.size() >= 4096) throw std::invalid_argument("Ordinary-update benchmark requires fewer than 4096 observations per prepared state");
     InstrumentRegistry registry;
     for (const auto& id : ids) registry.registerInstrument(Equity{id, id});
@@ -254,11 +268,11 @@ int mainImpl(int argc, char** argv) {
     output << std::setprecision(12)
            << "workload,window,instruments,operations,median_ns_per_op,min_ns_per_op,max_ns_per_op,ops_per_second,cpp_new_calls_per_op,cpp_new_bytes_per_op\n";
     for (const std::size_t window : {5, 20, 100, 252}) {
-        kernel<LagState>(output, "lag_ordinary", LagConfig{window}, window, prices, batch);
-        kernel<SMAState>(output, "sma_ordinary", SMAConfig{window}, window, prices, batch);
-        kernel<RollingStdState>(output, "rolling_std_ordinary", RollingStdConfig{window}, window, prices, batch);
-        kernel<SMAState>(output, "sma_forced_rebuild", SMAConfig{window}, window, prices, std::max<std::size_t>(1, batch / 10), true);
-        kernel<RollingStdState>(output, "rolling_std_forced_rebuild", RollingStdConfig{window}, window, prices, std::max<std::size_t>(1, batch / 10), true);
+        kernel<indicators::Lag>(output, "lag_ordinary", window, window, prices, batch);
+        kernel<indicators::SMA>(output, "sma_ordinary", window, window, prices, batch);
+        kernel<indicators::RollingStd>(output, "rolling_std_ordinary", window, window, prices, batch);
+        calculation<indicators::SMA>(output, "sma_calculate", window, prices, std::max<std::size_t>(1, batch / 10));
+        calculation<indicators::RollingStd>(output, "rolling_std_calculate", window, prices, std::max<std::size_t>(1, batch / 10));
         graphBench(output, graph(one, window, false), single, batch, window, false);
         graphBench(output, graph(one, window, true), single, batch, window, true);
     }
@@ -292,11 +306,13 @@ int mainImpl(int argc, char** argv) {
 #else
     const auto peak_bytes = usage.ru_maxrss * 1024;
 #endif
-    const auto& layout = plan->stateLayout();
     std::size_t history_slots = 0;
-    for (const auto& config : layout.lag_states) history_slots += config.periods;
-    for (const auto& config : layout.sma_states) history_slots += config.window;
-    for (const auto& config : layout.rolling_std_states) history_slots += config.window;
+    for (const auto& node : plan->nodes()) {
+        std::visit([&](const auto& compiled) {
+            if constexpr (requires { compiled.periods; }) history_slots += compiled.periods;
+            else if constexpr (requires { compiled.window; }) history_slots += compiled.window;
+        }, node);
+    }
     const auto buffers = history_slots * sizeof(Observation);
     std::ofstream metadata(destination / "native_environment.json");
     metadata << "{\n  \"compiler\": \"" << __VERSION__ << "\",\n  \"build_type\": \"" << QBE_BENCHMARK_BUILD_TYPE
@@ -306,6 +322,9 @@ int mainImpl(int argc, char** argv) {
              << ",\n  \"example_plan_nodes\": " << plan->nodes().size()
              << ",\n  \"example_plan_node_storage_bytes\": " << plan->nodes().size() * sizeof(CompiledNode)
              << ",\n  \"example_runtime_history_payload_bytes\": " << buffers
+             << ",\n  \"example_runtime_state_count\": " << plan->stateCount()
+             << ",\n  \"sizeof_time_series_state\": " << sizeof(TimeSeriesState)
+             << ",\n  \"example_runtime_state_storage_bytes\": " << plan->stateCount() * sizeof(TimeSeriesState)
              << ",\n  \"process_peak_rss_bytes\": " << peak_bytes << "\n}\n";
     if (!output || !metadata) throw std::runtime_error("Failed to write benchmark output");
     return 0;
