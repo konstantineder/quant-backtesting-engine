@@ -7,9 +7,11 @@
 
 void validateTimeSeriesDefinition(const LagNode& node);
 void validateTimeSeriesDefinition(const SMANode& node);
+void validateTimeSeriesDefinition(const EMANode& node);
 void validateTimeSeriesDefinition(const RollingStdNode& node);
 CompiledNode compileTimeSeries(const LagNode& node, std::size_t& next_state_index);
 CompiledNode compileTimeSeries(const SMANode& node, std::size_t& next_state_index);
+CompiledNode compileTimeSeries(const EMANode& node, std::size_t& next_state_index);
 CompiledNode compileTimeSeries(const RollingStdNode& node, std::size_t& next_state_index);
 
 template<typename T> requires isTimeSeriesNode<T>
@@ -23,6 +25,7 @@ template<typename T> requires isTimeSeriesNode<T>
 std::size_t timeSeriesHistory(const T& node, std::span<const std::size_t> history, NodeId id) {
     const auto additional = [&] {
         if constexpr (std::is_same_v<T, LagNode>) return node.periods;
+        else if constexpr (std::is_same_v<T, EMANode>) return node.period - 1;
         else return node.window - 1;
     }();
     const auto input = history[node.input.value()];

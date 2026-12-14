@@ -9,7 +9,7 @@ import numpy as np
 import backtesting as bt
 
 
-class PythonMeanReversionStrategy:
+class PythonMeanReversionStrategy(bt.StrategyCallback):
     def __init__(self, instrument_index: int = 0, window: int = 20,
                  entry: float = 2.0, exit: float = 0.5):
         if window < 2 or not (math.isfinite(entry) and math.isfinite(exit) and entry > exit >= 0):
@@ -55,7 +55,7 @@ class PythonMeanReversionStrategy:
         return bt.TargetWeights(weights)
 
 
-class PythonSmaCrossoverStrategy:
+class PythonSmaCrossoverStrategy(bt.StrategyCallback):
     def __init__(self, instrument_index: int = 0, short_window: int = 5, long_window: int = 20):
         if not 0 < short_window < long_window:
             raise ValueError("Requires 0 < short_window < long_window")
@@ -95,7 +95,7 @@ class PythonSmaCrossoverStrategy:
         return bt.TargetWeights(weights)
 
 
-class PythonMeanReversionPairtradingStrategy:
+class PythonMeanReversionPairtradingStrategy(bt.StrategyCallback):
     """Rolling OLS signals with fixed entry quantities until mean-reversion exit.
 
     Fit on the preceding window, excluding the signal bar. Size is one unit of

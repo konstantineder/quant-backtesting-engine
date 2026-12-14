@@ -90,11 +90,14 @@ struct ParameterNode {
 
 struct LagNode { NodeId input; std::size_t periods; };
 struct SMANode { NodeId input; std::size_t window; };
+struct EMANode { NodeId input; std::size_t period; double smoothing_factor; };
 struct RollingStdNode { NodeId input; std::size_t window; std::size_t ddof = 0; };
 
 template<typename T>
-inline constexpr bool isTimeSeriesNode = std::is_same_v<T, LagNode> ||
-    std::is_same_v<T, SMANode> || std::is_same_v<T, RollingStdNode>;
+inline constexpr bool isTimeSeriesNode = std::is_same_v<T, LagNode> 
+    || std::is_same_v<T, SMANode> 
+    || std::is_same_v<T, EMANode>
+    || std::is_same_v<T, RollingStdNode>;
 
 using Node = std::variant<
     ConstantNode,
@@ -111,5 +114,6 @@ using Node = std::variant<
     ParameterNode,
     LagNode,
     SMANode,
+    EMANode,
     RollingStdNode
 >;

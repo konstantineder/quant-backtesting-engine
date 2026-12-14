@@ -36,6 +36,9 @@ private:
     static std::optional<ScalarValue> evaluate_sma(
         const CompiledSMANode& node, NodeId id, GraphRuntimeState& runtime
     );
+    static std::optional<ScalarValue> evaluate_ema(
+        const CompiledEMANode& node, NodeId id, GraphRuntimeState& runtime
+    );
     static std::optional<ScalarValue> evaluate_rolling_std(
         const CompiledRollingStdNode& node, NodeId id, GraphRuntimeState& runtime
     );

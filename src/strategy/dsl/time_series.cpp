@@ -10,6 +10,9 @@ Expression lag(const Expression& input, std::size_t periods) {
 Expression sma(const Expression& input, std::size_t window) {
     return detail::ExpressionAccess::add(input, SMANode{input.nodeId(), window});
 }
+Expression ema(const Expression& input,double smoothing_factor , std::size_t period) {
+    return detail::ExpressionAccess::add(input, EMANode{input.nodeId(), period, smoothing_factor});
+}
 Expression rollingStd(const Expression& input, std::size_t window, std::size_t ddof) {
     return detail::ExpressionAccess::add(input, RollingStdNode{input.nodeId(), window, ddof});
 }

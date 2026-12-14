@@ -44,6 +44,7 @@ add_library(trader STATIC
     src/strategy/indicators/rolling_std.cpp
     src/strategy/graph/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
+    src/strategy/indicators/ema.cpp
     # pair_trading_strategy.cpp is a draft; add it once its own definitions exist.
 )
 
@@ -101,6 +102,7 @@ if(BUILD_TESTING)
         test/strategy/graph/time_series/test_ring_buffer.cpp
         test/strategy/graph/time_series/test_kernels.cpp
         test/strategy/indicators/test_indicators.cpp
+        test/strategy/indicators/test_ema.cpp
         test/strategy/graph/test_graph_strategy.cpp
         test/analytics/test_performance_risk.cpp
         test/analytics/test_trading_activity.cpp

@@ -58,5 +58,6 @@ backtesting\._backtesting\.TradingActivitySnapshot\.__init__
 # Indicator classes and the explicit SMA variants use the same pybind metaclass.
 backtesting\._backtesting\.Lag
 backtesting\._backtesting\.SMA
+backtesting\._backtesting\.EMA
 backtesting\._backtesting\.RollingStd
 backtesting\._backtesting\.StatefulSmaCrossoverStrategy

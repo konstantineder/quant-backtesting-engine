@@ -14,7 +14,7 @@ from ._backtesting import (
     OrderRejectionReason, OrderSide, PortfolioRisk, TradingActivitySnapshot,
     Fill, GraphBuilder, HistoricalMarketData, MeanReversionStrategy,
     SmaCrossoverStrategy, StatefulSmaCrossoverStrategy, StatelessSmaCrossoverStrategy, PerformanceMetrics, TargetKind,
-    TradingConstraintMode, lag, returns, rolling_std, sma, where,
+    TradingConstraintMode, lag, returns, rolling_std, sma, ema, where,
     StrategyContext, TargetWeights, TargetQuantities, Bar, StrategySignal,
 )
 from . import indicators as indicators
@@ -28,4 +28,4 @@ __all__ = ["indicators", "StatefulSmaCrossoverStrategy", "StatelessSmaCrossoverS
            "Expression", "Fill", "GraphBuilder", "HistoricalMarketData",
            "MeanReversionStrategy", "SmaCrossoverStrategy", "PerformanceMetrics",
            "TargetKind", "TradingConstraintMode", "lag", "returns",
-           "rolling_std", "sma", "where"]
+           "rolling_std", "sma", "ema", "where"]

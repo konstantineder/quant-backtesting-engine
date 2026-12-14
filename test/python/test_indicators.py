@@ -125,3 +125,39 @@ def test_python_sma_callback_feeds_single_prices_during_warmup():
 def test_invalid_configuration_is_rejected(factory):
     with pytest.raises(ValueError):
         factory()
+
+
+def test_ema_class_static_batch_and_streaming_share_configuration():
+    from backtesting.indicators import EMA
+
+    values = [10., 20., 30., 40., 50.]
+    expected = [None, None, 20., 25., 31.25]
+    indicator = EMA(period=3, smoothing_factor=.25)
+    assert_samples([indicator.update(value) for value in values], expected)
+    assert_samples(EMA.batch(values, smoothing_factor=.25, period=3), expected)
+    assert EMA.calculate(values, smoothing_factor=.25, period=3) == 31.25
+    assert indicator.ready and indicator.value == 31.25
+    indicator.reset()
+    assert not indicator.ready and indicator.value is None
+    assert indicator.period == 3
+
+
+@pytest.mark.parametrize("style", ["function", "function_keywords", "method", "method_keywords"])
+def test_ema_dsl_exports_preserve_argument_order_and_warmup(style):
+    graph = bt.GraphBuilder()
+    price = graph.close("TEST")
+    if style == "function":
+        output = bt.ema(price, .25, 3)
+    elif style == "function_keywords":
+        output = bt.ema(price, smoothing_factor=.25, period=3)
+    elif style == "method":
+        output = price.ema(.25, 3)
+    else:
+        output = price.ema(smoothing_factor=.25, period=3)
+    graph.set_output({"TEST": output}, target_kind=bt.TargetKind.QUANTITIES,
+                     emission_mode=bt.EmissionMode.EVERY_BAR)
+    data = market([10., 20., 30., 40., 50.])
+    universe = bt.InstrumentUniverse(["TEST"], bt.InstrumentRegistry(["TEST"]))
+    result = bt.BacktestEngine().run(graph.compile(universe), universe, data)
+    assert [signal.bar_index for signal in result.signals] == [2, 3, 4]
+    assert [signal.targets[0] for signal in result.signals] == [20., 25., 31.25]

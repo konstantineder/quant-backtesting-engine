@@ -79,6 +79,8 @@ std::span<const ScalarValue> GraphEvaluator::evaluate(
                     return evaluate_lag(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, CompiledSMANode>) {
                     return evaluate_sma(value, id, runtime);
+                } else if constexpr (std::is_same_v<T, CompiledEMANode>) {
+                    return evaluate_ema(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, CompiledRollingStdNode>) {
                     return evaluate_rolling_std(value, id, runtime);
                 } else if constexpr (std::is_same_v<T, NotNode>) {
@@ -157,6 +159,13 @@ std::optional<ScalarValue> GraphEvaluator::evaluate_sma(
     const CompiledSMANode& node, NodeId id, GraphRuntimeState& runtime
 ) {
     return updateAtNode(runtime.state<indicators::SMA>(node.state_index),
+                        readObservation(node.input, runtime), id);
+}
+
+std::optional<ScalarValue> GraphEvaluator::evaluate_ema(
+    const CompiledEMANode& node, NodeId id, GraphRuntimeState& runtime
+) {
+    return updateAtNode(runtime.state<indicators::EMA>(node.state_index),
                         readObservation(node.input, runtime), id);
 }
 

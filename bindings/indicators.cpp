@@ -1,6 +1,7 @@
 #include "api.hpp"
 #include "strategy/indicators/lag.hpp"
 #include "strategy/indicators/sma.hpp"
+#include "strategy/indicators/ema.hpp"
 #include "strategy/indicators/rolling_std.hpp"
 #include <pybind11/stl.h>
 
@@ -26,6 +27,15 @@ void bindIndicators(py::module_& module) {
         .def_static("batch", [](const std::vector<Observation>& values, std::size_t window) {
             return SMA::batch(values, window);
         }, py::arg("values"), py::arg("window"), py::call_guard<py::gil_scoped_release>());
+    bindIndicator<EMA>(module, "EMA")
+        .def(py::init<std::size_t, double>(), py::arg("period"), py::arg("smoothing_factor"))
+        .def_property_readonly("period", &EMA::period)
+        .def_static("calculate", [](const std::vector<Observation>& values, double smoothing_factor, std::size_t period) {
+            return EMA::calculate(values, smoothing_factor, period);
+        }, py::arg("values"), py::arg("smoothing_factor"), py::arg("period"), py::call_guard<py::gil_scoped_release>())
+        .def_static("batch", [](const std::vector<Observation>& values,double smoothing_factor , std::size_t period) {
+            return EMA::batch(values, smoothing_factor, period);
+        }, py::arg("values"), py::arg("smoothing_factor"), py::arg("period"), py::call_guard<py::gil_scoped_release>());
     bindIndicator<RollingStd>(module, "RollingStd")
         .def(py::init<std::size_t, std::size_t>(), py::arg("window"), py::arg("ddof") = 0)
         .def_property_readonly("window", &RollingStd::window)

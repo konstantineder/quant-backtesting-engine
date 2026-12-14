@@ -416,3 +416,72 @@ TEST(TimeSeriesStateArchitectureTest, ParallelBacktestsCanShareOneImmutablePlan)
         EXPECT_EQ(result.finalValuation().net_pnl, reference.finalValuation().net_pnl);
     }
 }
+
+TEST(EMAGraphTest, CompilesGlobalStateIndicesAndEvaluatesNestedWarmup) {
+    StrategyGraph graph;
+    const auto input = source(graph);
+    const auto past = graph.lag(input, 1);
+    const auto ema = graph.add(EMANode{past, 3, .25});
+    const auto smoothed = graph.sma(ema, 2);
+    const auto plan = seriesPlan(graph, smoothed);
+    ASSERT_EQ(plan->stateCount(), 3u);
+    const auto& compiled = std::get<CompiledEMANode>(plan->nodes()[ema.value()]);
+    EXPECT_EQ(compiled.state_index, 1u);
+    EXPECT_EQ(compiled.period, 3u);
+    EXPECT_EQ(compiled.smoothing_factor, .25);
+    EXPECT_EQ(plan->requiredHistory()[ema.value()], 3u);
+    EXPECT_EQ(plan->outputRequiredHistory(), 4u);
+    const auto data = seriesData({10, 20, 30, 40, 50, 60});
+    GraphRuntimeState runtime(plan);
+    const GraphEvaluator evaluator;
+    const std::vector<Observation> expected{std::nullopt, std::nullopt, std::nullopt, 20, 25, 31.25};
+    for (std::size_t bar = 0; bar < data.numDates(); ++bar) {
+        const auto values = evaluator.evaluate(StrategyContext{data, bar}, runtime);
+        EXPECT_EQ(runtime.isValid(ema), expected[bar].has_value());
+        if (expected[bar]) EXPECT_EQ(values[ema.value()], ScalarValue{*expected[bar]});
+        EXPECT_EQ(runtime.isValid(smoothed), bar >= 4);
+        if (bar == 4) EXPECT_EQ(values[smoothed.value()], ScalarValue{22.5});
+        if (bar == 5) EXPECT_EQ(values[smoothed.value()], ScalarValue{28.125});
+    }
+}
+
+TEST(EMAGraphTest, MultipleEmaStatesAndRuntimeCopiesRemainIndependent) {
+    StrategyGraph graph;
+    const auto input = source(graph);
+    const auto slow = graph.add(EMANode{input, 3, .25});
+    const auto fast = graph.add(EMANode{input, 3, .75});
+    const auto plan = seriesPlan(graph, slow);
+    const auto data = seriesData({10, 20, 30, 40});
+    const auto alternative = seriesData({10, 20, 30, 60});
+    GraphRuntimeState runtime(plan);
+    const GraphEvaluator evaluator;
+    for (std::size_t bar = 0; bar < 3; ++bar)
+        (void)evaluator.evaluate(StrategyContext{data, bar}, runtime);
+    auto copied = runtime;
+    const auto values = evaluator.evaluate(StrategyContext{data, 3}, runtime);
+    EXPECT_EQ(values[slow.value()], ScalarValue{25.0});
+    EXPECT_EQ(values[fast.value()], ScalarValue{35.0});
+    const auto branch = evaluator.evaluate(StrategyContext{alternative, 3}, copied);
+    EXPECT_EQ(branch[slow.value()], ScalarValue{30.0});
+    EXPECT_EQ(branch[fast.value()], ScalarValue{50.0});
+    EXPECT_EQ(runtime.values()[slow.value()], ScalarValue{25.0});
+}
+
+TEST(EMAGraphTest, RejectsInvalidConfigurationTypesAndHistoryOverflow) {
+    StrategyGraph graph;
+    const auto input = source(graph);
+    EXPECT_THROW((void)graph.add(EMANode{input, 0, .5}), std::invalid_argument);
+    for (double alpha : {0., -1., 1.1, std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity()}) {
+        EXPECT_THROW((void)graph.add(EMANode{input, 3, alpha}), std::invalid_argument);
+        EXPECT_EQ(graph.size(), 1u);
+    }
+    const auto flag = graph.add(ConstantNode{true});
+    const auto invalid = graph.add(EMANode{flag, 3, .5});
+    EXPECT_THROW((void)seriesPlan(graph, invalid), std::invalid_argument);
+
+    StrategyGraph overflowing;
+    const auto past = overflowing.lag(source(overflowing), std::numeric_limits<std::size_t>::max());
+    const auto ema = overflowing.add(EMANode{past, 2, .5});
+    EXPECT_THROW((void)seriesPlan(overflowing, ema), std::overflow_error);
+}

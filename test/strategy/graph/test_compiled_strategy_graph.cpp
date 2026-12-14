@@ -82,6 +82,11 @@ void expectNodesPreserved(const StrategyGraph& source, const CompiledStrategyGra
                     const auto& compiled = std::get<CompiledSMANode>(plan.nodes()[offset]);
                     EXPECT_EQ(compiled.input, original.input);
                     EXPECT_EQ(compiled.window, original.window);
+                } else if constexpr (std::is_same_v<T, EMANode>) {
+                    const auto& compiled = std::get<CompiledEMANode>(plan.nodes()[offset]);
+                    EXPECT_EQ(compiled.input, original.input);
+                    EXPECT_EQ(compiled.period, original.period);
+                    EXPECT_EQ(compiled.smoothing_factor, original.smoothing_factor);
                 } else {
                     const auto& compiled = std::get<CompiledRollingStdNode>(plan.nodes()[offset]);
                     EXPECT_EQ(compiled.input, original.input);
