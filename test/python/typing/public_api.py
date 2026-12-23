@@ -108,3 +108,16 @@ def run_native_batch(data: bt.HistoricalMarketData, universe: bt.InstrumentUnive
     assert_type(results[0].metrics, bt.PerformanceMetrics | None)
     assert_type(results[0].candidate_id, str)
     assert_type(runner.run([MeanReversionJob("mean", window=20)], universe, data), list[CandidateResult])
+
+
+def run_python_processes() -> None:
+    from backtesting.batch import (
+        MarketDataSpec, MetricsSnapshot, ProcessBatchRunner, ProcessCandidateResult,
+        PythonBacktestJob, PythonStrategySpec,
+    )
+    job = PythonBacktestJob("python-20", PythonStrategySpec("strategies", "Factory", {"window": 20}),
+                            MarketDataSpec({"MSFT": "/data/MSFT.csv"}))
+    results = ProcessBatchRunner().run([job], max_pending=2)
+    assert_type(results, list[ProcessCandidateResult])
+    assert_type(results[0].metrics, MetricsSnapshot | None)
+    assert_type(results[0].parameters, dict[str, object])

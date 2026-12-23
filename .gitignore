@@ -63,6 +63,5 @@ dist/
 *.png
 *.svg
 
-# Binary profiler artifacts remain local; portable reports are versioned.
-benchmarks/results/par-000/**/profiles/*.prof
-benchmarks/results/par-003/**/profiles/*.prof
+# Generated benchmark and profiler artifacts remain local.
+benchmarks/results/

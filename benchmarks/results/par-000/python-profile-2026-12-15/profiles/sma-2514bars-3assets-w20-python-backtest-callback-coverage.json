@@ -1,8 +1,0 @@
-{
-  "expected_callbacks": 7542,
-  "measured_callbacks": 7542,
-  "callback_wall_ns": 8214290,
-  "cprofile_on_bar_calls": 1,
-  "cprofile_callback_coverage_complete": false,
-  "limitation": "GIL transitions may hide callback frames from cProfile; use the explicit probe for counts/time and a native sampler for C++."
-}

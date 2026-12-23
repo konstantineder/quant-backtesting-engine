@@ -1,9 +1,0 @@
-         4 function calls in 0.000 seconds
-
-   Ordered by: call count
-
-   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
-        3    0.000    0.000    0.000    0.000 {built-in method backtesting._backtesting.where}
-        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
-
-

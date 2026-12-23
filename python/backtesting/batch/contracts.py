@@ -1,4 +1,4 @@
-"""Versioned descriptions for future process workers; construction performs no I/O.
+"""Versioned process job descriptions; construction does not load market data.
 
 Only plain JSON values cross this boundary. Domain validation and construction
 of native execution/financing objects belong to worker initialization.
