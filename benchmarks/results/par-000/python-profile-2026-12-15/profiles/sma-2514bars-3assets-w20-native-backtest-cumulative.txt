@@ -1,0 +1,11 @@
+         8 function calls in 0.005 seconds
+
+   Ordered by: cumulative time
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        3    0.005    0.002    0.005    0.002 serial_scenarios.py:106(run)
+        1    0.000    0.000    0.002    0.002 compare_strategies.py:30(<lambda>)
+        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
+        3    0.000    0.000    0.000    0.000 serial_scenarios.py:96(construct_strategy)
+
+

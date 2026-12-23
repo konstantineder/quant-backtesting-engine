@@ -86,3 +86,14 @@ def use_indicators(values: list[float | None]) -> None:
     assert_type(RollingStd(3, 1).update(None), float | None)
     assert_type(Lag(2).value, float | None)
     assert_type(bt.StatefulSmaCrossoverStrategy(0, 2, 4).fresh_instance(), bt.StatefulSmaCrossoverStrategy)
+
+
+def describe_python_job() -> None:
+    from backtesting.batch import MarketDataSpec, PythonBacktestJob, PythonStrategySpec
+    spec = PythonStrategySpec("strategies", "Factory", {"window": 20})
+    job = PythonBacktestJob("candidate-1", spec, MarketDataSpec({"MSFT": "/data/MSFT.csv"}))
+    payload = job.to_payload()
+    assert_type(payload, dict[str, object])
+    assert_type(PythonBacktestJob.from_payload(payload), PythonBacktestJob)
+    assert_type(PythonStrategySpec.from_payload(spec.to_payload()), PythonStrategySpec)
+    assert_type(MarketDataSpec.from_payload(job.data.to_payload()), MarketDataSpec)

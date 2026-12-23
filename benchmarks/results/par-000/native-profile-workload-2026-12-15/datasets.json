@@ -1,0 +1,66 @@
+{
+  "mean-2514bars-3assets-w20": [
+    {
+      "ticker": "MSFT",
+      "file": "MSFT.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "e176ea65442319766b308816962b1daa5cbcc1a161c6d3d79d2e8f5c8ae2c0f2",
+      "source": "https://finance.yahoo.com/quote/MSFT/history/"
+    },
+    {
+      "ticker": "AAPL",
+      "file": "AAPL.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "045c6ee238199bba3b835bddb50d2f9c2dd684c3f8a05fd2dfa3dd08e4d4ded3",
+      "source": "https://finance.yahoo.com/quote/AAPL/history/"
+    },
+    {
+      "ticker": "SPY",
+      "file": "SPY.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "56adf8099695d4668e7cc9a0254ea852473c843fafc3d7f9c7c5653331f3d239",
+      "source": "https://finance.yahoo.com/quote/SPY/history/"
+    }
+  ],
+  "sma-2514bars-3assets-w20": [
+    {
+      "ticker": "MSFT",
+      "file": "MSFT.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "e176ea65442319766b308816962b1daa5cbcc1a161c6d3d79d2e8f5c8ae2c0f2",
+      "source": "https://finance.yahoo.com/quote/MSFT/history/"
+    },
+    {
+      "ticker": "AAPL",
+      "file": "AAPL.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "045c6ee238199bba3b835bddb50d2f9c2dd684c3f8a05fd2dfa3dd08e4d4ded3",
+      "source": "https://finance.yahoo.com/quote/AAPL/history/"
+    },
+    {
+      "ticker": "SPY",
+      "file": "SPY.csv",
+      "rows": 2514,
+      "first": "2016-01-04",
+      "last": "2025-12-31",
+      "calendar_days": 3649,
+      "sha256": "56adf8099695d4668e7cc9a0254ea852473c843fafc3d7f9c7c5653331f3d239",
+      "source": "https://finance.yahoo.com/quote/SPY/history/"
+    }
+  ]
+}

@@ -5,6 +5,8 @@
 #include "strategy/dsl/graph_builder.hpp"
 #include "strategy/graph/compiled_strategy_graph.hpp"
 #include "strategy/graph/parameter_set.hpp"
+#include "backtesting/batch/batch_config.hpp"
+#include "backtesting/batch/candidate_result.hpp"
 #include <pybind11/pybind11.h>
 #include <memory>
 #include <optional>

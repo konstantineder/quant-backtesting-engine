@@ -6,6 +6,7 @@ project(trader VERSION 1.0 LANGUAGES CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(FetchContent)
+find_package(Threads REQUIRED)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
@@ -45,6 +46,8 @@ add_library(trader STATIC
     src/strategy/graph/time_series/compilation.cpp
     src/strategy/graph_strategy.cpp
     src/strategy/indicators/ema.cpp
+    src/backtesting/batch/candidate_result.cpp
+    src/backtesting/batch/batch_config.cpp
     # pair_trading_strategy.cpp is a draft; add it once its own definitions exist.
 )
 
@@ -60,6 +63,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(magic_enum)
 target_link_libraries(trader PRIVATE magic_enum::magic_enum)
+target_link_libraries(trader PUBLIC Threads::Threads)
 
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
 option(BUILD_TESTING "Enable creation of trader tests" ON)
@@ -113,6 +117,14 @@ if(BUILD_TESTING)
         test/models/test_black_scholes.cpp
         test/instruments/test_instrument.cpp
         test/instruments/test_instrument_registry.cpp
+        test/backtesting/batch/test_candidate_id.cpp
+        test/backtesting/batch/test_batch_config.cpp
+        test/backtesting/batch/test_batch_backend.cpp
+        test/backtesting/batch/test_candidate_result.cpp
+        test/backtesting/batch/test_batch_context.cpp
+        test/backtesting/batch/test_backtest_job.cpp
+        test/backtesting/batch/test_batch_validation.cpp
+        test/backtesting/batch/test_native_batch_runner.cpp
         test/backtesting/test_historical_market_data.cpp
         test/backtesting/test_backtest_context.cpp
         test/backtesting/test_sma_crossover_strategy.cpp
@@ -163,7 +175,7 @@ if(BUILD_PYTHON_BINDINGS)
     endif()
     find_package(pybind11 CONFIG REQUIRED)
     set_target_properties(trader PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    pybind11_add_module(_backtesting bindings/module.cpp bindings/indicators.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp bindings/python_strategy.cpp)
+    pybind11_add_module(_backtesting bindings/module.cpp bindings/indicators.cpp bindings/strategy.cpp bindings/execution.cpp bindings/results.cpp bindings/engine.cpp bindings/batch.cpp bindings/python_strategy.cpp)
     target_link_libraries(_backtesting PRIVATE trader)
     set_target_properties(_backtesting PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/backtesting")
     # Mirror the complete Python package for the CMake development build.

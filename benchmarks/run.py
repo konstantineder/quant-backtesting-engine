@@ -2,6 +2,7 @@
 import argparse
 import csv
 import datetime as dt
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -10,10 +11,16 @@ import subprocess
 import sys
 
 
+def default_executable(root):
+    # Host and container share sources, but cannot share native binaries.
+    build = "build-container" if sys.platform == "linux" else "build-python"
+    return root / build / "time_series_benchmark"
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--executable", type=Path, default=root / "build-python/time_series_benchmark")
+    parser.add_argument("--executable", type=Path, default=default_executable(root))
     parser.add_argument("--data", type=Path, default=root / "benchmarks/data")
     parser.add_argument("--output", type=Path, default=root / "benchmarks/results")
     parser.add_argument("--batch", type=int, default=100)
@@ -33,7 +40,18 @@ def main():
             raise ValueError("Snapshot does not cover ten calendar years")
     args.output.mkdir(parents=True, exist_ok=True)
     command = [str(args.executable.resolve()), str(args.data.resolve()), str(args.output.resolve()), str(args.batch)]
-    subprocess.run(command, check=True)
+    try:
+        subprocess.run(command, check=True)
+    except OSError as error:
+        if error.errno not in (errno.ENOENT, errno.ENOEXEC, errno.EACCES):
+            raise
+        parser.error(
+            f"Cannot execute benchmark {args.executable}: {error.strerror}. "
+            "Build it inside the current OS/container with "
+            f"`cmake -S {root} -B {args.executable.resolve().parent} -DBUILD_BENCHMARKS=ON` "
+            f"and `cmake --build {args.executable.resolve().parent} --target time_series_benchmark`, "
+            "or select a compatible binary using --executable."
+        )
     host = {"recorded_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
             "system": platform.platform(), "machine": platform.machine(),
             "processor": platform.processor(), "python": sys.version,

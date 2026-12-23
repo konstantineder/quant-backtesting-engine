@@ -243,7 +243,27 @@ python -m mypy
 
 Tests cover execution timing, accounting, costs, financing, constraints, graph compilation/state, Python lifetimes, and strategy equivalence. Mean-reversion and SMA comparisons use frozen Yahoo Finance data for MSFT, AAPL, and SPY: 2,514 daily bars each, from 2016-01-04 to 2025-12-31.
 
+Build and run the native benchmark inside the dev container:
+
+```bash
+cmake -S . -B build-container -DBUILD_BENCHMARKS=ON
+cmake --build build-container --target time_series_benchmark --parallel 2
+python benchmarks/run.py --data examples/data --output /tmp/backtesting-benchmark --batch 1
+```
+
+The runner defaults to `build-container/time_series_benchmark` on Linux and
+`build-python/time_series_benchmark` on macOS. Native binaries must be built for
+the current OS. For performance measurements, use a separate Release build and
+select its binary with `--executable`; `--batch 1` is a quick functional check.
+
 See the [benchmark runner](benchmarks/run.py), [measured results](benchmarks/results/report.md), and [three-way comparison](examples/compare_strategies.py). Recorded timings describe their stated workloads and host, not a general throughput guarantee.
+
+The serial [performance baseline](benchmarks/results/par-000/serial-release-2026-12-15/report.md)
+is followed by completed [job contracts](docs/PAR-001.md) and the C++
+[native batch runner](docs/PAR-002.md). Run
+`python benchmarks/compare_strategies.py --mode timing` for serial
+native/graph/Python baselines; `--mode python`, `memory`, and `native` provide
+separate profiling/memory workloads. Native batch Python bindings follow in PAR-003.
 
 ## Current scope
 
@@ -254,3 +274,33 @@ See the [benchmark runner](benchmarks/run.py), [measured results](benchmarks/res
 - Data adapters must align input series. Exchange connectivity and a parallel batch runner are not implemented.
 
 Planned work includes further statistical operations, compiler deduplication, and parallel batch execution with independent worker state.
+
+
+## Batch job descriptions
+
+`backtesting.batch` provides versioned Python job descriptions for the upcoming
+process backend. Creating or serializing them does not import user strategies,
+load CSV data or start backtests.
+
+```python
+import json
+from backtesting.batch import MarketDataSpec, PythonBacktestJob, PythonStrategySpec
+
+job = PythonBacktestJob(
+    candidate_id="mean-window-20",
+    strategy=PythonStrategySpec(
+        module="python_strategies",
+        qualname="PythonMeanReversionStrategy",
+        kwargs={"instrument_index": 0, "window": 20},
+    ),
+    data=MarketDataSpec({"MSFT": "examples/data/MSFT.csv"}),
+    execution_config={"commission_bps": 1.0, "slippage_bps": 2.0},
+)
+restored = PythonBacktestJob.from_payload(json.loads(json.dumps(job.to_payload())))
+```
+
+Payloads preserve instrument order and own their nested metadata. They contain
+plain finite JSON values, absolute CSV paths and complete configuration defaults.
+Factory importability, data access and native domain validation are checked at
+worker initialization in a later ticket. See [PAR-001](docs/PAR-001.md) for the
+completed contracts and backend compatibility rules.
