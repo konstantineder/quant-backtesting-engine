@@ -97,3 +97,14 @@ def describe_python_job() -> None:
     assert_type(PythonBacktestJob.from_payload(payload), PythonBacktestJob)
     assert_type(PythonStrategySpec.from_payload(spec.to_payload()), PythonStrategySpec)
     assert_type(MarketDataSpec.from_payload(job.data.to_payload()), MarketDataSpec)
+
+
+def run_native_batch(data: bt.HistoricalMarketData, universe: bt.InstrumentUniverse,
+                     compiled: bt.CompiledStrategy) -> None:
+    from backtesting.batch import BatchConfig, CandidateResult, GraphJob, MeanReversionJob, NativeBatchRunner
+    runner = NativeBatchRunner()
+    results = runner.run([GraphJob("graph", compiled, {"weight": .5})], universe, data, BatchConfig(max_workers=2))
+    assert_type(results, list[CandidateResult])
+    assert_type(results[0].metrics, bt.PerformanceMetrics | None)
+    assert_type(results[0].candidate_id, str)
+    assert_type(runner.run([MeanReversionJob("mean", window=20)], universe, data), list[CandidateResult])

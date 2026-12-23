@@ -1,0 +1,11 @@
+         449 function calls in 0.000 seconds
+
+   Ordered by: internal time
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       32    0.000    0.000    0.000    0.000 native_batches.py:14(metric_values)
+      192    0.000    0.000    0.000    0.000 {built-in method builtins.getattr}
+      224    0.000    0.000    0.000    0.000 native_batches.py:15(<genexpr>)
+        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
+
+

@@ -1,0 +1,16 @@
+{
+  "data": "/workspaces/quant-backtesting-engine/examples/data",
+  "output": "benchmarks/results/par-003/release",
+  "candidates": 32,
+  "bars": 2514,
+  "instruments": 3,
+  "workers": [
+    1,
+    2,
+    4
+  ],
+  "samples": 5,
+  "mode": "timing",
+  "run_id": "20261223T162905.981250Z",
+  "warmup": 2
+}

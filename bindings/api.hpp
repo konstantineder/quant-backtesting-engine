@@ -34,4 +34,5 @@ void bindStrategy(py::module_& module);
 void bindResults(py::module_& module);
 void bindExecution(py::module_& module);
 void bindEngine(py::module_& module);
+void bindBatch(py::module_& module);
 } // namespace python_api

@@ -263,7 +263,8 @@ is followed by completed [job contracts](docs/PAR-001.md) and the C++
 [native batch runner](docs/PAR-002.md). Run
 `python benchmarks/compare_strategies.py --mode timing` for serial
 native/graph/Python baselines; `--mode python`, `memory`, and `native` provide
-separate profiling/memory workloads. Native batch Python bindings follow in PAR-003.
+separate profiling/memory workloads. Python [native batch bindings](docs/PAR-003.md) are available through
+`backtesting.batch`; Python process execution follows in PY-001.
 
 ## Current scope
 
@@ -304,3 +305,18 @@ plain finite JSON values, absolute CSV paths and complete configuration defaults
 Factory importability, data access and native domain validation are checked at
 worker initialization in a later ticket. See [PAR-001](docs/PAR-001.md) for the
 completed contracts and backend compatibility rules.
+
+
+Native strategies and compiled graphs can run in parallel from Python:
+
+```python
+from backtesting.batch import BatchConfig, MeanReversionJob, NativeBatchRunner
+
+jobs = [MeanReversionJob(f"mean-{window}", window=window) for window in (10, 20, 50)]
+results = NativeBatchRunner().run(jobs, universe, data, BatchConfig(max_workers=4))
+```
+
+Each batch uses one concrete job type. Results contain candidate identity,
+parameters, status and metrics/error summaries. See [PAR-003](docs/PAR-003.md),
+[the runnable example](examples/parallel_backtests.py), and
+[measurements](benchmarks/results/par-003/release/report.md).
