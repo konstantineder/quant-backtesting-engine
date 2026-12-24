@@ -63,8 +63,14 @@ class ProcessBatchRunner:
     def last_run_diagnostics(self) -> dict[str, object]:
         return _mapping(self._last_run_diagnostics, "diagnostics")
 
-    def run(self, jobs: Sequence[PythonBacktestJob], config: BatchConfig | None = None, *,
-            max_pending: int | None = None, profiling: ProcessProfileConfig | None = None) -> list[ProcessCandidateResult]:
+    def run(
+        self, 
+        jobs: Sequence[PythonBacktestJob], 
+        config: BatchConfig | None = None, 
+        *,
+        max_pending: int | None = None, 
+        profiling: ProcessProfileConfig | None = None
+    ) -> list[ProcessCandidateResult]:
         start = time.perf_counter_ns()
         if config is not None and not isinstance(config, BatchConfig):
             raise TypeError("config must be BatchConfig")

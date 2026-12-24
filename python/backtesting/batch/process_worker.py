@@ -75,8 +75,11 @@ def load_market_data(spec: MarketDataSpec) -> bt.HistoricalMarketData:
         **{name.lower(): np.asarray(values, dtype=float).T for name, values in columns.items()})
 
 
-def initialize_worker(data_payload: dict[str, object], profile_directory: str | None = None,
-                      pool_started_ns: int | None = None) -> None:
+def initialize_worker(
+    data_payload: dict[str, object], 
+    profile_directory: str | None = None,
+    pool_started_ns: int | None = None
+) -> None:
     def initialize() -> None:
         global _resources, _load_count
         start = time.perf_counter_ns()
@@ -84,8 +87,13 @@ def initialize_worker(data_payload: dict[str, object], profile_directory: str | 
         registry = bt.InstrumentRegistry(data.instruments)
         universe = bt.InstrumentUniverse(data.instruments, registry)
         _load_count += 1
-        _resources = WorkerResources(data, registry, universe, time.perf_counter_ns() - start,
-                                     start - pool_started_ns if pool_started_ns is not None else 0, _load_count)
+        _resources = WorkerResources(
+            data, 
+            registry, 
+            universe, 
+            time.perf_counter_ns() - start,
+            start - pool_started_ns if pool_started_ns is not None else 0, _load_count
+        )
     global _resources, _initialization_failure
     _resources = None
     _initialization_failure = None
@@ -122,9 +130,12 @@ def _execute(payload: dict[str, object]) -> dict[str, object]:
     job = PythonBacktestJob.from_payload(payload)
     start = time.perf_counter_ns()
     phase = bt.BacktestErrorPhase.INITIALIZATION
-    diagnostics: dict[str, object] = {"worker_pid": os.getpid(),
-        "worker_initialization_ns": resources.initialization_ns, "worker_startup_ns": resources.startup_ns,
-        "data_load_count": resources.data_load_count}
+    diagnostics: dict[str, object] = {
+        "worker_pid": os.getpid(),
+        "worker_initialization_ns": resources.initialization_ns, 
+        "worker_startup_ns": resources.startup_ns,
+        "data_load_count": resources.data_load_count
+    }
     try:
         factory: object = importlib.import_module(job.strategy.module)
         for attribute in job.strategy.qualname.split("."):

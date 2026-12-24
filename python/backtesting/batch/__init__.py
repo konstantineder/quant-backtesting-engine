@@ -12,3 +12,8 @@ __all__ = ["MetricsSnapshot", "ProcessBacktestError", "ProcessCandidateResult", 
            "ProcessBatchRunner", "ProcessProfileConfig", "BacktestError", "BacktestErrorPhase", "BacktestStatus", "BatchBackend", "BatchConfig",
            "CandidateResult", "GraphJob", "MeanReversionJob", "NativeBatchRunner", "SmaCrossoverJob",
            "StatefulSmaCrossoverJob", "MarketDataSpec", "PythonBacktestJob", "PythonStrategySpec"]
+
+from .backtest_job import BatchJob
+from .batch_runner import BatchRunner, BatchResults
+
+__all__ += ["BatchJob", "BatchRunner", "BatchResults"]

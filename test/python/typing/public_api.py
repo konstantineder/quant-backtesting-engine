@@ -121,3 +121,9 @@ def run_python_processes() -> None:
     assert_type(results, list[ProcessCandidateResult])
     assert_type(results[0].metrics, MetricsSnapshot | None)
     assert_type(results[0].parameters, dict[str, object])
+
+# Unified facade accepts native jobs and Python descriptions.
+from backtesting.batch import BatchRunner, BatchJob, BatchResults
+
+def unified_batch(jobs: list[BatchJob]) -> BatchResults:
+    return BatchRunner().run(jobs)

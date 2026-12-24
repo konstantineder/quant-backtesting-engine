@@ -95,20 +95,21 @@ The performance table compares total return, CAGR, drawdown, volatility, Sharpe,
 
 ## Parallel backtests
 
-Native strategies and compiled graphs use `NativeBatchRunner`:
+`BatchRunner` automatically selects native workers or Python processes:
 
 ```python
-from backtesting.batch import BatchConfig, MeanReversionJob, NativeBatchRunner
+from backtesting.batch import BatchConfig, MeanReversionJob, BatchRunner
 
 jobs = [MeanReversionJob(f"mean-{w}", window=w) for w in (10, 20, 50)]
-results = NativeBatchRunner().run(jobs, universe, data, BatchConfig(max_workers=4))
+results = BatchRunner().run(
+    jobs, universe=universe, data=data, config=BatchConfig(max_workers=4),
+)
 ```
 
-Each native batch uses one concrete job type. Python callbacks use `ProcessBatchRunner` with importable strategy factories and serializable job descriptions. Spawned workers load a shared CSV dataset once per worker and create a fresh strategy for each candidate.
+Each native batch uses one concrete job type. For Python callbacks, pass `PythonBacktestJob` descriptions to the same runner, omitting `universe` and `data`. Factories must be importable. Spawned workers load a shared CSV dataset once per worker and create a fresh strategy for each candidate.
 
 Both backends return ordered candidate summaries containing identity, parameters, status and metrics or errors. Full backtest histories are not transported by the process backend. Fresh process pools can be slower than serial execution for small batches.
 
-See the [native batch guide](docs/PAR-003.md) and [Python process guide](docs/PY-001.md) for configuration, profiling and measured results. A unified backend-selecting facade is planned.
 
 ## Execution model
 

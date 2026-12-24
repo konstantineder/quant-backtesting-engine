@@ -9,13 +9,22 @@ from backtesting.batch import (
 
 def main():
     data = MarketDataSpec({"MSFT": str(Path(__file__).resolve().parent / "data/MSFT.csv")})
-    jobs = [PythonBacktestJob(
-        f"python-mean-{window}",
-        PythonStrategySpec("python_strategies", "PythonMeanReversionStrategy", {"window": window}),
-        data, parameters={"window": window}, execution_config={"commission_bps": 1., "slippage_bps": 2.},
-    ) for window in (10, 20, 50, 100)]
+    windows = list(range(0,495,1))
+    jobs = [
+        PythonBacktestJob(
+            f"python-mean-{window}",
+            PythonStrategySpec(
+                "python_strategies", 
+                "PythonMeanReversionStrategy", 
+                {"window": window}
+            ),
+            data, 
+            parameters={"window": window}, 
+            execution_config={"commission_bps": 1., "slippage_bps": 2.},
+        ) for window in windows
+    ]
     runner = ProcessBatchRunner()
-    results = runner.run(jobs, BatchConfig(max_workers=2), max_pending=4)
+    results = runner.run(jobs, BatchConfig(max_workers=8), max_pending=8)
     for result in results:
         if result.status == BacktestStatus.SUCCESS:
             print(f"{result.candidate_id}: total return={result.metrics.total_return:.2%}")
