@@ -127,3 +127,63 @@ from backtesting.batch import BatchRunner, BatchJob, BatchResults
 
 def unified_batch(jobs: list[BatchJob]) -> BatchResults:
     return BatchRunner().run(jobs)
+
+# Parameter generation and filtering have a public typed API.
+from backtesting.optimization import ParameterGrid, ParameterSelection, ParameterCombination
+
+def parameter_selection() -> ParameterSelection:
+    grid = ParameterGrid({"window": [10, 20], "entry": [1.0, 2.0]})
+    combination: ParameterCombination = next(iter(grid))
+    assert combination.index == 0
+    return grid.select([lambda p: p["window"] != 10])
+
+from typing import Mapping
+from backtesting.batch import MeanReversionJob
+from backtesting.optimization import GridSearchConfig, GridSearch, GridSearchResult, ParameterValue
+
+def grid_job(candidate_id: str, parameters: Mapping[str, ParameterValue]) -> MeanReversionJob:
+    window = parameters["window"]
+    if type(window) is not int:
+        raise TypeError("window must be int")
+    return MeanReversionJob(candidate_id, window=window)
+
+def configured_search() -> GridSearch:
+    return GridSearch(GridSearchConfig(ParameterGrid({"window": [10, 20]}), grid_job))
+
+from backtesting.optimization import (
+    ObjectiveConfig, OptimizationDirection, RankedCandidate, RankingResult,
+)
+
+def ranked_search(result: GridSearchResult) -> RankingResult:
+    ranking = result.rank(objective=ObjectiveConfig("sharpe_ratio", OptimizationDirection.MAXIMIZE),
+        constraints=[lambda candidate: candidate.metrics.max_drawdown <= 0.30],
+    )
+    assert_type(ranking.best, RankedCandidate | None)
+    assert_type(ranking.top(5), tuple[RankedCandidate, ...])
+    if ranking.best is not None:
+        assert_type(ranking.best.parameters, Mapping[str, ParameterValue])
+        assert_type(ranking.best.objective_value, float)
+    return ranking
+
+from backtesting.optimization import RecordValue
+
+def export_search(result: GridSearchResult) -> list[dict[str, RecordValue]]:
+    ranking = result.rank(objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE))
+    result.to_csv("optimization.csv", ranking=ranking, order="ranked")
+    result.plot(x="window", metric="total_return")
+    result.plot(x="window", y="entry", metric="sharpe_ratio")
+    return result.to_records(ranking=ranking)
+
+from backtesting.optimization import TrainTestConfig, TrainTestSplit
+
+def train_test_boundaries(data: bt.HistoricalMarketData) -> TrainTestSplit:
+    split = TrainTestConfig(train_fraction=0.8).split(data)
+    assert_type(split.train_slice, slice)
+    assert_type(split.test_slice, slice)
+    return split
+
+def sliced_data(data: bt.HistoricalMarketData) -> bt.HistoricalMarketData:
+    split = TrainTestConfig().split(data)
+    training = data.slice(0, split.train_stop)
+    assert_type(training, bt.HistoricalMarketData)
+    return training

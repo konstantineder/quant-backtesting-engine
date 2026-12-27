@@ -1,0 +1,272 @@
+"""Completed grid searches: ranking, records, CSV export and optional plotting."""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import csv
+from dataclasses import dataclass
+import math
+from os import PathLike
+from typing import TYPE_CHECKING, Literal, TypeAlias, cast
+
+from .._backtesting import BacktestStatus, CandidateResult
+from ..batch.batch_runner import BatchResults
+from ..batch.process_result import ProcessCandidateResult
+from .parameter_value import ParameterValue
+from .ranking import (
+    ObjectiveConfig, EligibilityConstraint, RankingResult, RankedCandidate,
+    ExcludedCandidate, ExclusionReason, OptimizationDirection,
+)
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
+RecordValue: TypeAlias = ParameterValue | None
+RecordOrder: TypeAlias = Literal["search", "ranked"]
+_METRIC_NAMES = ("total_return", "annual_return", "max_drawdown", "volatility", "sharpe_ratio", "num_bars")
+
+
+@dataclass(frozen=True)
+class GridSearchResult:
+    candidate_results: BatchResults
+    parameters_by_id: dict[str, dict[str, ParameterValue]]
+    total_count: int
+    accepted_count: int
+    skipped_count: int
+
+    def rank(
+        self, *, objective: ObjectiveConfig,
+        constraints: Sequence[EligibilityConstraint] = (),
+    ) -> RankingResult:
+        if not isinstance(objective, ObjectiveConfig):
+            raise TypeError("objective must be ObjectiveConfig")
+        predicates = tuple(constraints)
+        if any(not callable(predicate) for predicate in predicates):
+            raise TypeError("Each eligibility constraint must be callable")
+
+        ranked: list[RankedCandidate] = []
+        excluded: list[ExcludedCandidate] = []
+        seen: set[str] = set()
+        for result in self.candidate_results:
+            candidate_id = result.candidate_id
+            if candidate_id in seen:
+                raise ValueError(f"Duplicate candidate ID: {candidate_id!r}")
+            seen.add(candidate_id)
+            if candidate_id not in self.parameters_by_id:
+                raise ValueError(f"Missing grid parameters for candidate {candidate_id!r}")
+            if result.status != BacktestStatus.SUCCESS:
+                excluded.append(ExcludedCandidate(candidate_id, ExclusionReason.FAILED))
+                continue
+            metrics = result.metrics
+            if metrics is None:
+                excluded.append(ExcludedCandidate(candidate_id, ExclusionReason.MISSING_METRICS))
+                continue
+            value = getattr(metrics, objective.metric)
+            if value is None:
+                excluded.append(ExcludedCandidate(candidate_id, ExclusionReason.UNAVAILABLE_OBJECTIVE))
+                continue
+            if not math.isfinite(value):
+                excluded.append(ExcludedCandidate(candidate_id, ExclusionReason.NONFINITE_OBJECTIVE))
+                continue
+            candidate = RankedCandidate(candidate_id, self.parameters_by_id[candidate_id],
+                                        float(value), result, metrics)
+            for index, predicate in enumerate(predicates):
+                try:
+                    accepted = predicate(candidate)
+                except Exception as error:
+                    raise ValueError(
+                        f"Eligibility constraint {index} failed for candidate {candidate_id!r}"
+                    ) from error
+                if type(accepted) is not bool:
+                    raise TypeError(
+                        f"Eligibility constraint {index} must return bool for candidate {candidate_id!r}"
+                    )
+                if not accepted:
+                    excluded.append(ExcludedCandidate(candidate_id, ExclusionReason.CONSTRAINT_REJECTED, index))
+                    break
+            else:
+                ranked.append(candidate)
+
+        ranked.sort(key=lambda candidate: candidate.objective_value,
+                    reverse=objective.direction == OptimizationDirection.MAXIMIZE)
+        return RankingResult(objective, tuple(ranked), tuple(excluded),
+                             tuple(self.candidate_results))
+
+    def _table(
+        self, ranking: RankingResult | None,
+    ) -> tuple[tuple[str, ...], list[dict[str, RecordValue]], tuple[str, ...]]:
+        if ranking is not None and not isinstance(ranking, RankingResult):
+            raise TypeError("ranking must be RankingResult")
+        results: tuple[CandidateResult | ProcessCandidateResult, ...] = tuple(self.candidate_results)
+        ids = [r.candidate_id for r in results]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate candidate ID")
+        for candidate_id in ids:
+            if candidate_id not in self.parameters_by_id:
+                raise ValueError(f"Missing grid parameters for candidate {candidate_id!r}")
+        rank_by_id: dict[str, int] = {}
+        values: dict[str, float] = {}
+        reasons: dict[str, str] = {}
+        if ranking is not None:
+            if len(ranking._source_results) != len(results) or any(
+                a is not b for a, b in zip(ranking._source_results, results)
+            ):
+                raise ValueError("Ranking does not belong to this search execution")
+            ranked_ids = [r.candidate_id for r in ranking.ranked_candidates]
+            excluded_ids = [r.candidate_id for r in ranking.excluded_candidates]
+            if len(set(ranked_ids + excluded_ids)) != len(ids) or set(ranked_ids + excluded_ids) != set(ids):
+                raise ValueError("Ranking must partition search candidates exactly once")
+            if len(ranked_ids + excluded_ids) != len(ids):
+                raise ValueError("Ranking contains duplicate entries")
+            source_by_id = {r.candidate_id: r for r in results}
+            for index, candidate in enumerate(ranking.ranked_candidates, 1):
+                if candidate.candidate_result is not source_by_id[candidate.candidate_id]:
+                    raise ValueError("Ranking candidate does not belong to this search execution")
+                if dict(candidate.parameters) != self.parameters_by_id[candidate.candidate_id]:
+                    raise ValueError("Ranking grid parameters do not match search")
+                rank_by_id[candidate.candidate_id] = index
+                values[candidate.candidate_id] = candidate.objective_value
+            reasons = {e.candidate_id: e.reason.value for e in ranking.excluded_candidates}
+        names = dict.fromkeys(name for candidate_id in ids
+                              for name in self.parameters_by_id[candidate_id])
+        columns = (
+            "candidate_id", "status", *(f"parameter.{name}" for name in names),
+            *(f"metric.{name}" for name in _METRIC_NAMES),
+            "ranking.rank", "ranking.objective_value", "ranking.exclusion_reason",
+            "error.phase", "error.message",
+        )
+        records: list[dict[str, RecordValue]] = []
+        for result in results:
+            candidate_id = result.candidate_id
+            row: dict[str, RecordValue] = dict.fromkeys(columns)
+            row.update(candidate_id=candidate_id, status=result.status.name)
+            row.update({f"parameter.{k}": v for k, v in self.parameters_by_id[candidate_id].items()})
+            if result.status == BacktestStatus.SUCCESS and result.metrics is not None:
+                for name in _METRIC_NAMES:
+                    value = getattr(result.metrics, name)
+                    row[f"metric.{name}"] = value if value is not None and math.isfinite(value) else None
+            row["ranking.rank"] = rank_by_id.get(candidate_id)
+            row["ranking.objective_value"] = values.get(candidate_id)
+            row["ranking.exclusion_reason"] = reasons.get(candidate_id)
+            if result.error is not None:
+                row["error.phase"] = result.error.phase.name
+                row["error.message"] = result.error.message
+            records.append(row)
+        ranked_ids_order = tuple(rank_by_id) + tuple(i for i in ids if i not in rank_by_id)
+        return columns, records, ranked_ids_order
+
+    def to_records(
+        self, *, ranking: RankingResult | None = None, order: RecordOrder = "search",
+    ) -> list[dict[str, RecordValue]]:
+        if order not in ("search", "ranked"):
+            raise ValueError("order must be 'search' or 'ranked'")
+        if order == "ranked" and ranking is None:
+            raise ValueError("Ranked ordering requires a ranking")
+        _, records, ranked_ids = self._table(ranking)
+        if order == "ranked":
+            by_id = {row["candidate_id"]: row for row in records}
+            return [by_id[candidate_id] for candidate_id in ranked_ids]
+        return records
+
+    def to_csv(
+        self, path: str | PathLike[str], *, ranking: RankingResult | None = None,
+        order: RecordOrder = "search",
+    ) -> None:
+        records = self.to_records(ranking=ranking, order=order)
+        columns = tuple(records[0]) if records else self._table(ranking)[0]
+        with open(path, "w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(records)
+
+    def plot(
+        self, *, x: str, y: str | None = None, metric: str = "sharpe_ratio",
+        fixed: Mapping[str, ParameterValue] | None = None, ax: Axes | None = None,
+    ) -> Figure:
+        if y is None:
+            target = self._parameter_curve(parameter=x, metric=metric, fixed=fixed, ax=ax)
+        else:
+            target = self._parameter_heatmap(x=x, y=y, metric=metric, fixed=fixed, ax=ax)
+        return cast("Figure", target.figure)
+
+    def _plot_slice(
+        self, axes: tuple[str, ...], metric: str,
+        fixed: Mapping[str, ParameterValue] | None,
+    ) -> list[dict[str, RecordValue]]:
+        parameter_names = {name for row in self.parameters_by_id.values() for name in row}
+        if len(set(axes)) != len(axes):
+            raise ValueError("Plot axes must use distinct parameters")
+        for name in axes:
+            if name not in parameter_names:
+                raise ValueError(f"Unknown parameter: {name!r}")
+        if metric not in _METRIC_NAMES:
+            raise ValueError(f"Unknown metric: {metric!r}")
+        filters = {} if fixed is None else dict(fixed)
+        for name in filters:
+            if name not in parameter_names:
+                raise ValueError(f"Unknown fixed parameter: {name!r}")
+            if name in axes:
+                raise ValueError("A plotted parameter cannot also be fixed")
+        rows = [row for row in self.to_records() if all(
+            type(row[f"parameter.{k}"]) is type(v) and row[f"parameter.{k}"] == v
+            for k, v in filters.items()
+        )]
+        seen: set[tuple[RecordValue, ...]] = set()
+        for row in rows:
+            point = tuple(row[f"parameter.{name}"] for name in axes)
+            if point in seen:
+                raise ValueError("Ambiguous parameter slice; add fixed filters or remove duplicate grid values")
+            seen.add(point)
+        if not any(row[f"metric.{metric}"] is not None for row in rows):
+            raise ValueError("No plottable data remains in this slice")
+        return rows
+
+    @staticmethod
+    def _axes(ax: Axes | None) -> Axes:
+        try:
+            from matplotlib import pyplot as plt
+        except ImportError as error:
+            raise ImportError("Install quant-backtesting-engine[plot] to use optimization plots") from error
+        return ax if ax is not None else plt.subplots()[1]
+
+    def _parameter_curve(
+        self, *, parameter: str, metric: str = "sharpe_ratio",
+        fixed: Mapping[str, ParameterValue] | None = None, ax: Axes | None = None,
+    ) -> Axes:
+        rows = self._plot_slice((parameter,), metric, fixed)
+        points: list[tuple[float, float]] = []
+        for row in rows:
+            x = row[f"parameter.{parameter}"]
+            if isinstance(x, bool) or not isinstance(x, (int, float)):
+                raise ValueError("Parameter curves require numeric parameter values")
+            numeric = float(x)
+            if not math.isfinite(numeric):
+                raise ValueError("Parameter coordinates must be finite")
+            value = row[f"metric.{metric}"]
+            points.append((numeric, float(value) if value is not None else math.nan))
+        points.sort(key=lambda point: point[0])
+        target = self._axes(ax)
+        target.plot([x for x, _ in points], [value for _, value in points], marker="o")
+        target.set(xlabel=parameter, ylabel=metric, title=f"{metric} by {parameter}")
+        return target
+
+    def _parameter_heatmap(
+        self, *, x: str, y: str, metric: str = "sharpe_ratio",
+        fixed: Mapping[str, ParameterValue] | None = None, ax: Axes | None = None,
+    ) -> Axes:
+        rows = self._plot_slice((x, y), metric, fixed)
+        import numpy as np
+        xs = list(dict.fromkeys(row[f"parameter.{x}"] for row in rows))
+        ys = list(dict.fromkeys(row[f"parameter.{y}"] for row in rows))
+        values = np.full((len(ys), len(xs)), np.nan)
+        for row in rows:
+            value = row[f"metric.{metric}"]
+            if value is not None:
+                values[ys.index(row[f"parameter.{y}"]), xs.index(row[f"parameter.{x}"])] = value
+        target = self._axes(ax)
+        image = target.imshow(np.ma.masked_invalid(values), origin="lower", aspect="auto", interpolation="none")
+        target.set_xticks(range(len(xs)), labels=[str(value) for value in xs])
+        target.set_yticks(range(len(ys)), labels=[str(value) for value in ys])
+        target.set(xlabel=x, ylabel=y, title=metric)
+        target.figure.colorbar(image, ax=target, label=metric)
+        return target
