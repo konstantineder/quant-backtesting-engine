@@ -168,6 +168,10 @@ void bindStrategy(py::module_& module) {
             builder.setOutput(std::move(entries), guard, kind, mode);
         }, py::arg("targets"), py::arg("emit_when") = py::none(),
            py::arg("target_kind") = TargetKind::WEIGHTS, py::arg("emission_mode") = EmissionMode::ON_CHANGE)
+        .def("compile_plan", [](const GraphBuilder& builder, const InstrumentUniverse& universe) {
+            return CompiledStrategy{
+                std::make_shared<const CompiledStrategyGraph>(GraphCompiler::compile(builder.graph(), universe))};
+        }, py::arg("universe"))
         .def("compile", [](const GraphBuilder& builder, const InstrumentUniverse& universe) {
             return GraphStrategy{
                 std::make_shared<const CompiledStrategyGraph>(GraphCompiler::compile(builder.graph(), universe))};

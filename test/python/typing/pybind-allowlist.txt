@@ -61,3 +61,8 @@ backtesting\._backtesting\.SMA
 backtesting\._backtesting\.EMA
 backtesting\._backtesting\.RollingStd
 backtesting\._backtesting\.StatefulSmaCrossoverStrategy
+
+# Batch classes: allow their pybind metaclass, retaining member/signature checks.
+backtesting\._backtesting\.(BatchBackend|BacktestStatus|BacktestErrorPhase|BatchConfig|BacktestError|CandidateResult|GraphJob|MeanReversionJob|NativeBatchRunner|SmaCrossoverJob|StatefulSmaCrossoverJob)
+backtesting\._backtesting\.BacktestError\.__init__
+backtesting\._backtesting\.CandidateResult\.__init__

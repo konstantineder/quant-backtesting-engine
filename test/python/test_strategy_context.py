@@ -66,8 +66,10 @@ def test_python_sma_uses_positions_and_exits_when_signal_turns_flat():
     assert [fill.bar_index for fill in result.fills] == [2, 4]
     assert result.fills[0].quantity > 0 and result.fills[1].quantity < 0
     assert result.final_valuation.position_market_value == 0.
-    # State lives in the engine's fresh account, not in this Python object's flag.
-    repeated = engine.run(strategy, universe, data)
+    # The streaming indicators belong to this instance and cannot restart at bar zero.
+    with pytest.raises(ValueError, match="consecutive"):
+        engine.run(strategy, universe, data)
+    repeated = engine.run(PythonSmaCrossoverStrategy(0, 1, 2), universe, data)
     assert repeated.equity_curve == result.equity_curve
 
 

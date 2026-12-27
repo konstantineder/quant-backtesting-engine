@@ -18,6 +18,9 @@ public:
         std::span<const ParameterOverride> overrides = {}
     );
 
+    // Share the immutable plan and parameters, but reset all execution state.
+    [[nodiscard]] GraphStrategy freshInstance() const;
+
     [[nodiscard]]
     StrategyDecision onBar(const StrategyContext& context);
 

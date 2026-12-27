@@ -228,3 +228,28 @@ const std::vector<std::string>&
 HistoricalMarketData::instrumentIds() const noexcept {
     return instrument_ids_;
 }
+
+HistoricalMarketData HistoricalMarketData::slice(
+    std::size_t start,
+    std::size_t stop
+) const {
+    if (start >= stop) {
+        throw std::invalid_argument("Slice requires start < stop");
+    }
+    if (stop > numDates()) {
+        throw std::out_of_range("Slice stop exceeds market data length");
+    }
+    const auto first = static_cast<Eigen::Index>(start);
+    const auto count = static_cast<Eigen::Index>(stop - start);
+    OHLCVData bars{
+        data_.open.middleRows(first, count),
+        data_.high.middleRows(first, count),
+        data_.low.middleRows(first, count),
+        data_.close.middleRows(first, count),
+        data_.volume.middleRows(first, count)
+    };
+    return HistoricalMarketData{
+        std::vector<Date>(dates_.begin() + start, dates_.begin() + stop),
+        instrument_ids_, std::move(bars)
+    };
+}

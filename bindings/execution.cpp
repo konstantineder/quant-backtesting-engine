@@ -71,6 +71,16 @@ void bindExecution(py::module_& module) {
             return HistoricalMarketData{std::move(parsed), ids, std::move(bars)};
         }), py::arg("dates"), py::arg("instruments"), py::arg("open"), py::arg("high"),
             py::arg("low"), py::arg("close"), py::arg("volume"))
+        .def("slice", [](const HistoricalMarketData& data, const py::object& start, const py::object& stop) {
+            const auto boundary = [](const py::object& value) {
+                if (!PyLong_Check(value.ptr()) || PyBool_Check(value.ptr()))
+                    throw py::type_error("Slice boundaries must be integers, not bools");
+                const auto index = PyLong_AsSize_t(value.ptr());
+                if (PyErr_Occurred()) throw py::error_already_set();
+                return index;
+            };
+            return data.slice(boundary(start), boundary(stop));
+        }, py::arg("start"), py::arg("stop"))
         .def_property_readonly("num_bars", &HistoricalMarketData::numDates)
         .def_property_readonly("dates", [](const HistoricalMarketData& data) {
             std::vector<std::string> dates;
@@ -112,6 +122,7 @@ void bindExecution(py::module_& module) {
         .def_property_readonly("long_window", &StatefulSmaCrossoverStrategy::longWindow);
 
     py::class_<GraphStrategy>(module, "GraphStrategy")
+        .def("fresh_instance", &GraphStrategy::freshInstance)
         .def(py::init([](const CompiledStrategy& compiled, const py::dict& values) {
             const auto parameters = overrides(values);
             return GraphStrategy{compiled.plan, parameters};

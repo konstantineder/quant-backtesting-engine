@@ -233,3 +233,54 @@ TEST(HistoricalMarketDataTest, OutOfRangeIndexThrows) {
     EXPECT_THROW(market_data.close(3, 0), std::out_of_range);
     EXPECT_THROW(market_data.date(3), std::out_of_range);
 }
+
+TEST(HistoricalMarketDataTest, SlicePreservesAllColumnsAndOwnsStorage) {
+    const auto original = [] {
+        auto bars = makeValidData(5, 2);
+        for (Eigen::Index row = 0; row < 5; ++row) {
+            for (Eigen::Index col = 0; col < 2; ++col) {
+                const double price = 100.0 + row * 10 + col;
+                bars.open(row, col) = price;
+                bars.high(row, col) = price + 5;
+                bars.low(row, col) = price - 5;
+                bars.close(row, col) = price + 1;
+                bars.volume(row, col) = row * 100 + col;
+            }
+        }
+        return HistoricalMarketData(makeDates(5), {"MSFT", "AAPL"}, std::move(bars));
+    }();
+    for (const auto [start, stop] : {std::pair{0u, 2u}, {2u, 5u}, {1u, 4u}, {0u, 5u}, {4u, 5u}}) {
+        const auto sliced = original.slice(start, stop);
+        EXPECT_EQ(sliced.numDates(), stop - start);
+        EXPECT_EQ(sliced.instrumentIds(), original.instrumentIds());
+        EXPECT_EQ(sliced.instrumentIndex("AAPL"), 1u);
+        for (std::size_t i = 0; i < sliced.numDates(); ++i) {
+            EXPECT_EQ(sliced.date(i), original.date(start + i));
+            for (std::size_t j = 0; j < 2; ++j) {
+                const auto actual = sliced.bar(i, j);
+                const auto expected = original.bar(start + i, j);
+                EXPECT_DOUBLE_EQ(actual.open, expected.open);
+                EXPECT_DOUBLE_EQ(actual.high, expected.high);
+                EXPECT_DOUBLE_EQ(actual.low, expected.low);
+                EXPECT_DOUBLE_EQ(actual.close, expected.close);
+                EXPECT_DOUBLE_EQ(actual.volume, expected.volume);
+            }
+        }
+        EXPECT_THROW(sliced.bar(stop - start, 0), std::out_of_range);
+    }
+    const auto survivor = [] {
+        HistoricalMarketData local(makeDates(5), {"MSFT"}, makeValidData(5, 1));
+        return local.slice(1, 4);
+    }();
+    EXPECT_EQ(survivor.numDates(), 3u);
+    EXPECT_EQ(survivor.date(0), makeDates(5)[1]);
+    EXPECT_DOUBLE_EQ(survivor.close(2, 0), 105.0);
+}
+
+TEST(HistoricalMarketDataTest, SliceRejectsInvalidBounds) {
+    HistoricalMarketData data(makeDates(5), {"MSFT"}, makeValidData(5, 1));
+    EXPECT_THROW(data.slice(0, 0), std::invalid_argument);
+    EXPECT_THROW(data.slice(3, 2), std::invalid_argument);
+    EXPECT_THROW(data.slice(0, 6), std::out_of_range);
+    EXPECT_THROW(data.slice(5, 6), std::out_of_range);
+}

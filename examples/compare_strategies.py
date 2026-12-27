@@ -36,7 +36,7 @@ def assert_records_equal(left, right, fields):
     assert [record_values(value, fields) for value in left] == [record_values(value, fields) for value in right]
 
 
-def assert_results_equal(native_result, graph_result):
+def assert_results_equal(native_result, graph_result, *, allow_initial_flat_signal=False):
     """Compare only members stored in the native BacktestResult; no replay."""
     assert isinstance(native_result, bt.BacktestResult)
     assert isinstance(graph_result, bt.BacktestResult)
@@ -44,7 +44,15 @@ def assert_results_equal(native_result, graph_result):
     assert native_result.instruments == graph_result.instruments
     assert native_result.bars_per_year == graph_result.bars_per_year
     assert native_result.signals_recorded == graph_result.signals_recorded
-    assert_records_equal(native_result.signals, graph_result.signals, ("bar_index", "date", "target_kind", "targets"))
+    graph_signals = graph_result.signals
+    if allow_initial_flat_signal and graph_signals:
+        # ON_CHANGE graphs may announce an initial flat target. Account-aware
+        # SMA policies hold silently while already flat. No other signal differs.
+        first = graph_signals[0]
+        if (first.target_kind == bt.TargetKind.WEIGHTS and all(value == 0. for value in first.targets)
+                and (not native_result.signals or first.bar_index < native_result.signals[0].bar_index)):
+            graph_signals = graph_signals[1:]
+    assert_records_equal(native_result.signals, graph_signals, ("bar_index", "date", "target_kind", "targets"))
     np.testing.assert_array_equal(native_result.equity_curve, graph_result.equity_curve)
     assert_records_equal(native_result.execution_log.fills, graph_result.execution_log.fills, FILL_FIELDS)
     assert_records_equal(native_result.rejections, graph_result.rejections, REJECTION_FIELDS)
@@ -56,15 +64,15 @@ def assert_results_equal(native_result, graph_result):
     assert native_result.num_bars == graph_result.num_bars
 
 
-def assert_equivalent(native, graph, data, python_strategy=None, **costs):
+def assert_equivalent(native, graph, data, python_strategy=None, *, allow_initial_flat_signal=False, **costs):
     """Run fresh policies and compare the engine's stored results without replay."""
     registry = bt.InstrumentRegistry(data.instruments)
     universe = bt.InstrumentUniverse(data.instruments, registry)
     engine = bt.BacktestEngine(bt.BacktestConfig())
     execution = bt.ExecutionModel(**costs)
     native_result = engine.run(native.fresh_instance(), universe, data, execution)
-    graph_result = engine.run(graph, universe, data, execution)
-    assert_results_equal(native_result, graph_result)
+    graph_result = engine.run(graph.fresh_instance(), universe, data, execution)
+    assert_results_equal(native_result, graph_result, allow_initial_flat_signal=allow_initial_flat_signal)
     if python_strategy is not None:
         python_result = engine.run(python_strategy, universe, data, execution)
         assert_results_equal(native_result, python_result)

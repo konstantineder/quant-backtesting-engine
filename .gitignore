@@ -62,3 +62,6 @@ benchmarks/data/
 dist/
 *.png
 *.svg
+
+# Generated benchmark and profiler artifacts remain local.
+benchmarks/results/

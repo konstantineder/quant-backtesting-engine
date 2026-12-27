@@ -67,6 +67,12 @@ public:
     const std::vector<std::string>&
     instrumentIds() const noexcept;
 
+    // Owns rows in [start, stop); local bar indices restart at zero.
+    HistoricalMarketData slice(
+        std::size_t start,
+        std::size_t stop
+    ) const;
+
 private:
     std::vector<Date> dates_;
     std::vector<std::string> instrument_ids_;

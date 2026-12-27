@@ -36,6 +36,8 @@ def build_expression(graph: bt.GraphBuilder) -> bt.Expression:
 def compile_graph(graph: bt.GraphBuilder, universe: bt.InstrumentUniverse) -> bt.GraphStrategy:
     strategy = graph.compile(universe)
     assert_type(strategy, bt.GraphStrategy)
+    assert_type(strategy.fresh_instance(), bt.GraphStrategy)
+    assert_type(graph.compile_plan(universe), bt.CompiledStrategy)
     return strategy
 
 
@@ -84,3 +86,113 @@ def use_indicators(values: list[float | None]) -> None:
     assert_type(RollingStd(3, 1).update(None), float | None)
     assert_type(Lag(2).value, float | None)
     assert_type(bt.StatefulSmaCrossoverStrategy(0, 2, 4).fresh_instance(), bt.StatefulSmaCrossoverStrategy)
+
+
+def describe_python_job() -> None:
+    from backtesting.batch import MarketDataSpec, PythonBacktestJob, PythonStrategySpec
+    spec = PythonStrategySpec("strategies", "Factory", {"window": 20})
+    job = PythonBacktestJob("candidate-1", spec, MarketDataSpec({"MSFT": "/data/MSFT.csv"}))
+    payload = job.to_payload()
+    assert_type(payload, dict[str, object])
+    assert_type(PythonBacktestJob.from_payload(payload), PythonBacktestJob)
+    assert_type(PythonStrategySpec.from_payload(spec.to_payload()), PythonStrategySpec)
+    assert_type(MarketDataSpec.from_payload(job.data.to_payload()), MarketDataSpec)
+
+
+def run_native_batch(data: bt.HistoricalMarketData, universe: bt.InstrumentUniverse,
+                     compiled: bt.CompiledStrategy) -> None:
+    from backtesting.batch import BatchConfig, CandidateResult, GraphJob, MeanReversionJob, NativeBatchRunner
+    runner = NativeBatchRunner()
+    results = runner.run([GraphJob("graph", compiled, {"weight": .5})], universe, data, BatchConfig(max_workers=2))
+    assert_type(results, list[CandidateResult])
+    assert_type(results[0].metrics, bt.PerformanceMetrics | None)
+    assert_type(results[0].candidate_id, str)
+    assert_type(runner.run([MeanReversionJob("mean", window=20)], universe, data), list[CandidateResult])
+
+
+def run_python_processes() -> None:
+    from backtesting.batch import (
+        MarketDataSpec, MetricsSnapshot, ProcessBatchRunner, ProcessCandidateResult,
+        PythonBacktestJob, PythonStrategySpec,
+    )
+    job = PythonBacktestJob("python-20", PythonStrategySpec("strategies", "Factory", {"window": 20}),
+                            MarketDataSpec({"MSFT": "/data/MSFT.csv"}))
+    results = ProcessBatchRunner().run([job], max_pending=2)
+    assert_type(results, list[ProcessCandidateResult])
+    assert_type(results[0].metrics, MetricsSnapshot | None)
+    assert_type(results[0].parameters, dict[str, object])
+
+# Unified facade accepts native jobs and Python descriptions.
+from backtesting.batch import BatchRunner, BatchJob, BatchResults
+
+def unified_batch(jobs: list[BatchJob]) -> BatchResults:
+    return BatchRunner().run(jobs)
+
+# Parameter generation and filtering have a public typed API.
+from backtesting.optimization import ParameterGrid, ParameterSelection, ParameterCombination
+
+def parameter_selection() -> ParameterSelection:
+    grid = ParameterGrid({"window": [10, 20], "entry": [1.0, 2.0]})
+    combination: ParameterCombination = next(iter(grid))
+    assert combination.index == 0
+    return grid.select([lambda p: p["window"] != 10])
+
+from typing import Mapping
+from backtesting.batch import MeanReversionJob
+from backtesting.optimization import GridSearchConfig, GridSearch, OptimizationResult, ParameterValue
+
+def grid_job(candidate_id: str, parameters: Mapping[str, ParameterValue]) -> MeanReversionJob:
+    window = parameters["window"]
+    if type(window) is not int:
+        raise TypeError("window must be int")
+    return MeanReversionJob(candidate_id, window=window)
+
+def configured_search() -> GridSearch:
+    return GridSearch(GridSearchConfig(ParameterGrid({"window": [10, 20]}), grid_job))
+
+from backtesting.optimization import (
+    ObjectiveConfig, OptimizationDirection, RankedCandidate, RankingResult,
+)
+
+from backtesting.optimization import Optimizer, TrainTestEvaluator
+optimizer = Optimizer(algorithm=configured_search(), evaluator=TrainTestEvaluator(
+    objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE)))
+
+def ranked_search(result: OptimizationResult) -> RankingResult:
+    ranking = optimizer.rank(result, objective=ObjectiveConfig("sharpe_ratio", OptimizationDirection.MAXIMIZE),
+        constraints=[lambda candidate: candidate.metrics.max_drawdown <= 0.30],
+    )
+    assert_type(ranking.best, RankedCandidate | None)
+    assert_type(ranking.top(5), tuple[RankedCandidate, ...])
+    if ranking.best is not None:
+        assert_type(ranking.best.parameters, Mapping[str, ParameterValue])
+        assert_type(ranking.best.objective_value, float)
+    return ranking
+
+from backtesting.optimization import RecordValue
+
+def export_search(result: OptimizationResult) -> list[dict[str, RecordValue]]:
+    ranking = optimizer.rank(result, objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE))
+    optimizer.to_csv(result, "optimization.csv", ranking=ranking, order="ranked")
+    optimizer.plot(result, x="window", metric="total_return")
+    optimizer.plot(result, x="window", y="entry", metric="sharpe_ratio")
+    return optimizer.to_records(result, ranking=ranking)
+
+from backtesting.optimization import TrainTestConfig, TrainTestSplit
+
+def train_test_boundaries(data: bt.HistoricalMarketData) -> TrainTestSplit:
+    split = TrainTestConfig(train_fraction=0.8).split(data)
+    assert_type(split.train_slice, slice)
+    assert_type(split.test_slice, slice)
+    return split
+
+def sliced_data(data: bt.HistoricalMarketData) -> bt.HistoricalMarketData:
+    split = TrainTestConfig().split(data)
+    training = data.slice(0, split.train_stop)
+    assert_type(training, bt.HistoricalMarketData)
+    return training
+
+from backtesting.batch import MarketDataSpec
+
+def windowed_python_data() -> MarketDataSpec:
+    return MarketDataSpec({"MSFT": "/data/MSFT.csv"}, start_bar=0, stop_bar=100)
