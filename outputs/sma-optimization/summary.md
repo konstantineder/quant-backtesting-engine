@@ -1,8 +1,11 @@
 # MSFT — SMA crossover optimization
 
-In-sample exhaustive grid search; these results are not out-of-sample validation.
+Parameters are selected on earlier data and frozen before evaluating the final test period.
 
 - Dataset: /workspaces/quant-backtesting-engine/examples/data/MSFT.csv (2514 bars)
+- Selection: 2016-01-04 to 2023-12-28 (2011 bars)
+- Test: 2023-12-29 to 2025-12-31 (503 bars)
+- Test indicators cold-start; no training positions or orders carry over
 - SHA-256: `e176ea65442319766b308816962b1daa5cbcc1a161c6d3d79d2e8f5c8ae2c0f2`
 - Initial cash: 100,000.00
 - Costs: 1 bp commission and 2 bps slippage; next-bar-open execution
@@ -11,22 +14,32 @@ In-sample exhaustive grid search; these results are not out-of-sample validation
 - Ranked: 7740; excluded: 0
 - Objective: maximize Sharpe (risk-free rate = 0)
 
+## Selection-period ranking
+
 | Candidate | Short | Long | Sharpe | Total return | CAGR | Max drawdown |
 |---|---:|---:|---:|---:|---:|---:|
-| sma-6175 | 36 | 135 | 1.081 | 735.59% | 23.72% | 28.31% |
-| sma-6369 | 37 | 134 | 1.075 | 721.22% | 23.51% | 28.24% |
-| sma-7193 | 41 | 178 | 1.074 | 751.73% | 23.96% | 28.06% |
-| sma-5786 | 34 | 136 | 1.071 | 713.43% | 23.39% | 28.06% |
-| sma-5980 | 35 | 135 | 1.069 | 716.47% | 23.44% | 28.31% |
+| sma-6175 | 36 | 135 | 1.205 | 647.67% | 28.69% | 28.31% |
+| sma-5786 | 34 | 136 | 1.200 | 638.19% | 28.48% | 28.06% |
+| sma-131 | 5 | 136 | 1.198 | 536.66% | 26.12% | 26.40% |
+| sma-5788 | 34 | 138 | 1.196 | 629.78% | 28.30% | 28.06% |
+| sma-5789 | 34 | 139 | 1.196 | 629.78% | 28.30% | 28.06% |
 
-## Plots
+## Final test — frozen parameters
+
+- Candidate: sma-6175-test; parameters: {'short_window': 36, 'long_window': 135}
+- Total return: -7.58%; CAGR: -3.88%
+- Sharpe: -0.250; maximum drawdown: 13.28%
+
+## Selection-period plots
 
 ![Sharpe grid](sharpe-heatmap.svg)
 
 ![Total-return grid](return-heatmap.svg)
 
-![Short-window sensitivity at the selected long window](short-window-curve.svg)
+![Short-window sensitivity](short-window-curve.svg)
 
-![Selected strategy and Buy & Hold](selected-backtest.svg)
+## Final test plot
 
-The selected strategy is rerun once with identical settings for full histories; Buy & Hold uses the same costs and starting cash.
+![Frozen strategy and Buy & Hold on test data](selected-backtest.svg)
+
+The frozen strategy is rerun only on test data for full histories; Buy & Hold uses the same test period, costs and starting cash.

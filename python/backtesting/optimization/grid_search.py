@@ -12,7 +12,7 @@ from .._backtesting import (
     HistoricalMarketData, InstrumentUniverse, BatchConfig,
 )
 
-from .grid_search_result import GridSearchResult
+from .optimization_result import OptimizationResult
 
 JobFactory: TypeAlias = Callable[
     [str, Mapping[str, ParameterValue]],
@@ -49,19 +49,22 @@ class GridSearch:
         if not isinstance(config, GridSearchConfig):
             raise TypeError("config must be GridSearchConfig")
 
+    def make_job(self, candidate_id: str, parameters: Mapping[str, ParameterValue]) -> BatchJob:
+        job = self._config.make_job(candidate_id, MappingProxyType(dict(parameters)))
+        if not isinstance(job, BatchJob):
+            raise TypeError("Factory must return a supported batch job")
+        if job.candidate_id != candidate_id:
+            raise ValueError(f"Factory must preserve candidate ID {candidate_id!r}")
+        return job
+
     def _get_jobs(self, selection: ParameterSelection) -> tuple[list[BatchJob],dict[str, dict[str, ParameterValue]]]:
         jobs: list[BatchJob] = []
         parameters_by_id: dict[str, dict[str, ParameterValue]] = {}
         for combination in selection.combinations:
             candidate_id = f"{self._config.candidate_prefix}-{combination.index}"
             parameters_by_id[candidate_id] = dict(combination.parameters)
-            parameters = MappingProxyType(dict(combination.parameters))
             try:
-                job = self._config.make_job(candidate_id, parameters)
-                if not isinstance(job, BatchJob):
-                    raise TypeError("Factory must return a supported batch job")
-                if job.candidate_id != candidate_id:
-                    raise ValueError(f"Factory must preserve candidate ID {candidate_id!r}")
+                job = self.make_job(candidate_id, combination.parameters)
             except Exception as error:
                 raise ValueError(
                     f"Job preparation failed for combination {combination.index} "
@@ -79,7 +82,7 @@ class GridSearch:
         batch_config: BatchConfig | None = None,
         max_pending: int | None = None,
         profiling: ProcessProfileConfig | None = None,
-    ) -> GridSearchResult:
+    ) -> OptimizationResult:
         selection = self._config.grid.select(self._config.constraints)
         jobs, parameters_by_id = self._get_jobs(selection)
         results = BatchRunner().run(
@@ -91,7 +94,7 @@ class GridSearch:
             profiling=profiling
         )
 
-        return GridSearchResult(
+        return OptimizationResult(
             candidate_results=results,
             parameters_by_id=parameters_by_id,
             total_count=selection.total_count,

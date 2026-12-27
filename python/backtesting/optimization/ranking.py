@@ -1,4 +1,4 @@
-"""Objective configuration and ranking value types for GridSearchResult."""
+"""Objective configuration and ranking value types for OptimizationResult."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping

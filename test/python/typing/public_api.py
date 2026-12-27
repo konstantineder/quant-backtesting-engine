@@ -139,7 +139,7 @@ def parameter_selection() -> ParameterSelection:
 
 from typing import Mapping
 from backtesting.batch import MeanReversionJob
-from backtesting.optimization import GridSearchConfig, GridSearch, GridSearchResult, ParameterValue
+from backtesting.optimization import GridSearchConfig, GridSearch, OptimizationResult, ParameterValue
 
 def grid_job(candidate_id: str, parameters: Mapping[str, ParameterValue]) -> MeanReversionJob:
     window = parameters["window"]
@@ -154,8 +154,12 @@ from backtesting.optimization import (
     ObjectiveConfig, OptimizationDirection, RankedCandidate, RankingResult,
 )
 
-def ranked_search(result: GridSearchResult) -> RankingResult:
-    ranking = result.rank(objective=ObjectiveConfig("sharpe_ratio", OptimizationDirection.MAXIMIZE),
+from backtesting.optimization import Optimizer, TrainTestEvaluator
+optimizer = Optimizer(algorithm=configured_search(), evaluator=TrainTestEvaluator(
+    objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE)))
+
+def ranked_search(result: OptimizationResult) -> RankingResult:
+    ranking = optimizer.rank(result, objective=ObjectiveConfig("sharpe_ratio", OptimizationDirection.MAXIMIZE),
         constraints=[lambda candidate: candidate.metrics.max_drawdown <= 0.30],
     )
     assert_type(ranking.best, RankedCandidate | None)
@@ -167,12 +171,12 @@ def ranked_search(result: GridSearchResult) -> RankingResult:
 
 from backtesting.optimization import RecordValue
 
-def export_search(result: GridSearchResult) -> list[dict[str, RecordValue]]:
-    ranking = result.rank(objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE))
-    result.to_csv("optimization.csv", ranking=ranking, order="ranked")
-    result.plot(x="window", metric="total_return")
-    result.plot(x="window", y="entry", metric="sharpe_ratio")
-    return result.to_records(ranking=ranking)
+def export_search(result: OptimizationResult) -> list[dict[str, RecordValue]]:
+    ranking = optimizer.rank(result, objective=ObjectiveConfig("total_return", OptimizationDirection.MAXIMIZE))
+    optimizer.to_csv(result, "optimization.csv", ranking=ranking, order="ranked")
+    optimizer.plot(result, x="window", metric="total_return")
+    optimizer.plot(result, x="window", y="entry", metric="sharpe_ratio")
+    return optimizer.to_records(result, ranking=ranking)
 
 from backtesting.optimization import TrainTestConfig, TrainTestSplit
 

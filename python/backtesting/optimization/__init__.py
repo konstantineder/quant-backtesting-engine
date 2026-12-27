@@ -10,9 +10,9 @@ __all__ = [
 ]
 
 from .grid_search import GridSearchConfig, GridSearch, JobFactory
-from .grid_search_result import GridSearchResult, RecordOrder, RecordValue
+from .optimization_result import OptimizationResult, RecordOrder, RecordValue
 
-__all__ += ["GridSearchConfig", "GridSearch", "GridSearchResult", "JobFactory"]
+__all__ += ["GridSearchConfig", "GridSearch", "OptimizationResult", "JobFactory"]
 
 from .ranking import (
     ObjectiveMetric, ObjectiveConfig, OptimizationDirection, RankedCandidate,
@@ -29,3 +29,6 @@ __all__ += ["RecordOrder", "RecordValue"]
 from .train_test import TrainTestConfig, TrainTestSplit
 
 __all__ += ["TrainTestConfig", "TrainTestSplit"]
+
+from .optimizer import Optimizer, TrainTestEvaluator
+__all__ += ["Optimizer", "TrainTestEvaluator"]

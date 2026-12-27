@@ -111,17 +111,13 @@ Each native batch uses one concrete job type. For Python callbacks, pass `Python
 Both backends return ordered candidate summaries containing identity, parameters, status and metrics or errors. Full backtest histories are not transported by the process backend. Fresh process pools can be slower than serial execution for small batches.
 
 
-## Parameter grids
+## Parameter optimization
 
-`backtesting.optimization.ParameterGrid` generates ordered parameter combinations
-and filters them with user-defined constraints. Grid iteration is lazy; selecting
-valid combinations materializes the accepted set.
-`GridSearchConfig` groups the grid, constraints and candidate factory; `GridSearch.run()`
-executes accepted combinations through the existing batch runner.
-
-Completed results provide `result.rank(...)`, `result.to_records(...)`,
-`result.to_csv(...)` and `result.plot(...)` directly. Optional plots show parameter
-curves and heatmaps without rerunning backtests..
+`Optimizer` combines a grid search with a `TrainTestEvaluator` containing the
+objective and eligibility constraints. It selects on an earlier data slice and
+evaluates the frozen winner on a later slice. Ranking, CSV export and plotting
+are optimizer methods; search results contain data only. Objectives use metric
+names such as `"sharpe_ratio"`.
 
 ## Execution model
 
