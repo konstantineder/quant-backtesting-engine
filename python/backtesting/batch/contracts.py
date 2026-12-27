@@ -157,9 +157,15 @@ class PythonStrategySpec:
 @dataclass
 class MarketDataSpec:
     files: dict[str, str]
+    start_bar: int = 0
+    stop_bar: int | None = None
     SCHEMA_VERSION: ClassVar[int] = 1
 
     def __post_init__(self) -> None:
+        if type(self.start_bar) is not int or self.start_bar < 0:
+            raise ValueError("start_bar must be a nonnegative integer")
+        if self.stop_bar is not None and (type(self.stop_bar) is not int or self.stop_bar <= self.start_bar):
+            raise ValueError("stop_bar must be an integer greater than start_bar")
         files = _mapping(self.files, "files")
         if not files:
             raise ValueError("files must not be empty")
@@ -169,17 +175,32 @@ class MarketDataSpec:
     def to_payload(self) -> dict[str, object]:
         # JSON objects can be sorted/reordered by intermediaries. A list retains
         # the universe's slot order even under json.dumps(..., sort_keys=True).
-        return {
+        result: dict[str, object] = {
             "schema_version": self.SCHEMA_VERSION,
             "files": [
                 {"instrument": instrument, "path": path} 
                 for instrument, path in self.files.items()
             ]
         }
+        if self.start_bar != 0 or self.stop_bar is not None:
+            result.update(schema_version=2, start_bar=self.start_bar, stop_bar=self.stop_bar)
+        return result
 
     @classmethod
     def from_payload(cls, payload: object) -> MarketDataSpec:
-        row = _payload(payload, {"files"})
+        raw = _mapping(payload, "MarketDataSpec")
+        version = raw.get("schema_version")
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("Unsupported MarketDataSpec schema_version")
+        if version == 2 and not {"start_bar", "stop_bar"}.issubset(raw):
+            raise ValueError("MarketDataSpec schema_version 2 requires window bounds")
+        fields = {"files"} if version == 1 else {"files", "start_bar", "stop_bar"}
+        # Reuse the common field checker, whose version-1 contract stays unchanged.
+        row = _payload({**raw, "schema_version": 1}, fields)
+        start = row.get("start_bar", 0)
+        stop = row.get("stop_bar")
+        if type(start) is not int or (stop is not None and type(stop) is not int):
+            raise ValueError("Window bounds must be integers")
         if not isinstance(row["files"], list):
             raise TypeError("Payload files must be an ordered list")
         files: dict[str, str] = {}
@@ -191,7 +212,7 @@ class MarketDataSpec:
             if instrument in files:
                 raise ValueError(f"Duplicate instrument: {instrument}")
             files[instrument] = _text(item["path"], "CSV path")
-        return cls(files)
+        return cls(files, start, stop)
 
 
 @dataclass

@@ -55,25 +55,18 @@ class Optimizer:
         if batch_config is not None and not isinstance(batch_config, BatchConfig):
             raise TypeError("batch_config must be BatchConfig")
         cfg = BatchConfig() if batch_config is None else BatchConfig(batch_config.backend, batch_config.max_workers)
-        if cfg.backend == BatchBackend.PROCESS:
-            raise ValueError("Holdout currently supports native/graph jobs only")
-        cfg = BatchConfig(BatchBackend.NATIVE, cfg.max_workers)
         split = self.evaluator.split.split(data)
-        search_result = self.algorithm.run(universe=universe, data=data.slice(0, split.train_stop), batch_config=cfg)
+        search_result = self.algorithm.run(universe=universe, data=data, batch_config=cfg, window=(0, split.train_stop))
         ranking = self.rank(search_result)
         test_result = None
         if ranking.best is not None:
             candidate_id = ranking.best.candidate_id + "-test"
             try:
                 job = self.algorithm.make_job(candidate_id, ranking.best.parameters)
-                if isinstance(job, PythonBacktestJob):
-                    raise TypeError("Test job must be native/graph")
             except Exception as error:
                 raise ValueError(f"Test job preparation failed for {candidate_id!r}") from error
-            outcome = BatchRunner().run([job], universe=universe,
-                data=data.slice(split.train_stop, split.test_stop), config=cfg)[0]
-            if not isinstance(outcome, CandidateResult):
-                raise TypeError("Expected native test result")
+            outcome = self.algorithm._run_jobs([job], universe=universe, data=data,
+                batch_config=cfg, window=(split.train_stop, split.test_stop))[0]
             test_result = outcome
         return replace(search_result, split=split, ranking=ranking, test_result=test_result)
 

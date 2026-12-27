@@ -90,7 +90,7 @@ def test_test_failure_does_not_trigger_reselection(market):
     assert len(calls) == 3
 
 
-def test_preflight_and_python_rejection(market, spec, monkeypatch):
+def test_preflight_and_mismatched_python_source(market, spec, monkeypatch):
     universe, data = market
     optimizer = make_optimizer(lambda cid, p: MeanReversionJob(cid))
     with pytest.raises(ValueError):
@@ -100,7 +100,7 @@ def test_preflight_and_python_rejection(market, spec, monkeypatch):
     import backtesting.batch.batch_runner as module
     monkeypatch.setattr(module, 'ProcessBatchRunner', lambda: pytest.fail('process started'))
     with pytest.raises(ValueError):
-        make_optimizer(lambda cid, p: make_job(spec, cid)).run(universe=universe, data=data)
+        make_optimizer(lambda cid, p: make_job(spec, cid)).run(universe=universe, data=data.slice(0, data.num_bars-1))
 
 
 def test_factory_errors_and_infrastructure_identity(market, monkeypatch):

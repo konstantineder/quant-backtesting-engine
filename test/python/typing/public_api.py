@@ -191,3 +191,8 @@ def sliced_data(data: bt.HistoricalMarketData) -> bt.HistoricalMarketData:
     training = data.slice(0, split.train_stop)
     assert_type(training, bt.HistoricalMarketData)
     return training
+
+from backtesting.batch import MarketDataSpec
+
+def windowed_python_data() -> MarketDataSpec:
+    return MarketDataSpec({"MSFT": "/data/MSFT.csv"}, start_bar=0, stop_bar=100)

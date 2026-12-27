@@ -6,6 +6,7 @@ from .parameter_value import ParameterValue
 from .ranking import RankingResult
 from .train_test import TrainTestSplit
 from .._backtesting import CandidateResult
+from ..batch.process_result import ProcessCandidateResult
 
 RecordValue: TypeAlias = ParameterValue | None
 RecordOrder: TypeAlias = Literal["search", "ranked"]
@@ -19,7 +20,7 @@ class OptimizationResult:
     skipped_count: int
     split: TrainTestSplit | None = None
     ranking: RankingResult | None = None
-    test_result: CandidateResult | None = None
+    test_result: CandidateResult | ProcessCandidateResult | None = None
 
     @property
     def selected_parameters(self) -> dict[str, ParameterValue] | None:

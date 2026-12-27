@@ -1,13 +1,14 @@
 """Parameter optimization via exhaustive grid search"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TypeAlias, Callable, Mapping, Sequence
 from .parameter_selection import ParameterSelection
 from .parameter_value import ParameterValue
 from .parameter_grid import ParameterGrid, ParameterConstraint
-from ..batch import BatchJob, ProcessProfileConfig, BatchRunner
+from ..batch.batch_runner import BatchResults
+from ..batch import BatchJob, ProcessProfileConfig, BatchRunner, PythonBacktestJob, MarketDataSpec
 from .._backtesting import (
     HistoricalMarketData, InstrumentUniverse, BatchConfig,
 )
@@ -82,17 +83,12 @@ class GridSearch:
         batch_config: BatchConfig | None = None,
         max_pending: int | None = None,
         profiling: ProcessProfileConfig | None = None,
+        window: tuple[int, int] | None = None,
     ) -> OptimizationResult:
         selection = self._config.grid.select(self._config.constraints)
         jobs, parameters_by_id = self._get_jobs(selection)
-        results = BatchRunner().run(
-            jobs=jobs,
-            universe=universe,
-            data=data,
-            config=batch_config,
-            max_pending=max_pending,
-            profiling=profiling
-        )
+        results = self._run_jobs(jobs, universe=universe, data=data, batch_config=batch_config,
+                                 max_pending=max_pending, profiling=profiling, window=window)
 
         return OptimizationResult(
             candidate_results=results,
@@ -102,3 +98,41 @@ class GridSearch:
             skipped_count=selection.skipped_count
         )
 
+
+    @staticmethod
+    def _run_jobs(
+        jobs: Sequence[BatchJob], *, universe: InstrumentUniverse | None,
+        data: HistoricalMarketData | None, batch_config: BatchConfig | None,
+        window: tuple[int, int] | None = None, max_pending: int | None = None,
+        profiling: ProcessProfileConfig | None = None,
+    ) -> BatchResults:
+        if window is not None:
+            if not isinstance(data, HistoricalMarketData):
+                raise TypeError("Windowed execution requires reference market data")
+            start, stop = window
+            if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= data.num_bars:
+                raise ValueError("Invalid execution window")
+            python_jobs = [job for job in jobs if isinstance(job, PythonBacktestJob)]
+            if python_jobs:
+                if len(python_jobs) != len(jobs):
+                    raise ValueError("Mixed Python/native jobs are unsupported")
+                if universe is not None and universe.instruments != data.instruments:
+                    raise ValueError("Universe order must match optimizer reference data")
+                spec = python_jobs[0].data
+                if any(job.data.to_payload() != spec.to_payload() for job in python_jobs):
+                    raise ValueError("All jobs must share one market data specification")
+                if spec.start_bar != 0 or spec.stop_bar is not None:
+                    raise ValueError("Optimizer factories must describe the full source dataset")
+                from ..batch.process_worker import load_market_data
+                import numpy as np
+                source = load_market_data(spec)
+                if (source.instruments != data.instruments or source.dates != data.dates or
+                    any(not np.array_equal(source.ohlcv(i), data.ohlcv(i)) for i in range(len(data.instruments)))):
+                    raise ValueError("Process CSV data must match optimizer reference data")
+                jobs = [replace(job, data=MarketDataSpec(dict(spec.files), start, stop)) for job in python_jobs]
+                universe = None
+                data = None
+            else:
+                data = data.slice(start, stop)
+        return BatchRunner().run(jobs=jobs, universe=universe, data=data, config=batch_config,
+                                 max_pending=max_pending, profiling=profiling)

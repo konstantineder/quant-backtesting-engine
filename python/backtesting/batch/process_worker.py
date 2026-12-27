@@ -71,8 +71,11 @@ def load_market_data(spec: MarketDataSpec) -> bt.HistoricalMarketData:
         for name in columns:
             columns[name].append([float(row[name]) for row in rows])
     # Native construction remains responsible for OHLCV/date validity.
-    return bt.HistoricalMarketData(dates or [], list(spec.files),
+    data = bt.HistoricalMarketData(dates or [], list(spec.files),
         **{name.lower(): np.asarray(values, dtype=float).T for name, values in columns.items()})
+    if spec.start_bar != 0 or spec.stop_bar is not None:
+        return data.slice(spec.start_bar, data.num_bars if spec.stop_bar is None else spec.stop_bar)
+    return data
 
 
 def initialize_worker(
